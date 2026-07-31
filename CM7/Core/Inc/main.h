@@ -49,8 +49,6 @@ extern "C" {
 
 /* USER CODE END EM */
 
-void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim);
-
 /* Exported functions prototypes ---------------------------------------------*/
 void Error_Handler(void);
 
@@ -59,6 +57,12 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define Setpoint_Jump_Trigger_Pin GPIO_PIN_5
+#define Setpoint_Jump_Trigger_GPIO_Port GPIOE
+#define Lock_Switch_Pin GPIO_PIN_4
+#define Lock_Switch_GPIO_Port GPIOE
+#define Scan_Trigger_Pin GPIO_PIN_3
+#define Scan_Trigger_GPIO_Port GPIOE
 #define DAC8562_SPI_SYNC_Pin GPIO_PIN_7
 #define DAC8562_SPI_SYNC_GPIO_Port GPIOC
 #define LED1_Pin GPIO_PIN_12
