@@ -34,14 +34,13 @@ bool adcInit(void)
     ret = false;
   }
 
-  /* Dual-interleaved mode startup order: arm the slave (ADC2) first, then start
-   * the master (ADC1) with DMA -- ADC1's hardware trigger (TIM2 TRGO) then drives
-   * both converters. Nothing actually converts until TIM2 is started (timStart()). */
-  if (HAL_ADC_Start(&hadc2) != HAL_OK)
-  {
-    ret = false;
-  }
-  if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_dma_buffer, ADC_SCAN_BUF_SIZE / 2) != HAL_OK)
+  /* Dual-interleaved mode requires the multimode DMA start API on the master
+   * (ADC1): it binds DMA to the ADCx common CDR register (packed ADC1+ADC2
+   * samples) and enables both converters internally. Plain HAL_ADC_Start_DMA()
+   * would instead bind DMA to ADC1's own DR, silently dropping ADC2's samples.
+   * Nothing actually converts until TIM2 (the hardware trigger) is started via
+   * timStart(). */
+  if (HAL_ADCEx_MultiModeStart_DMA(&hadc1, (uint32_t *)adc_dma_buffer, ADC_SCAN_BUF_SIZE / 2) != HAL_OK)
   {
     ret = false;
   }

@@ -22,9 +22,10 @@
  *   0x09 GET_SCAN_DATA     (no data, one-shot)
  *
  * MCU -> Host instructions:
- *   0x81 SCAN_DATA (49 bytes: f32 t_m1_up,t_s_up,t_m2_up,t_m1_dn,t_s_dn,t_m2_dn,
+ *   0x81 SCAN_DATA (50 bytes: f32 t_m1_up,t_s_up,t_m2_up,t_m1_dn,t_s_dn,t_m2_dn,
  *                              r_up,r_dn,r_final,cavity_out_mv,laser_out_mv (44),
- *                   u8 lock_enable (1), u32 scan_seq (4))
+ *                   u8 lock_enable (1), u8 peaks_valid (1, bit0..2=up M1/S/M2 found,
+ *                   bit3..5=down M2/S/M1 found), u32 scan_seq (4))
  *   0x82 STATUS    (28 bytes: u8 lock_enable, u8 dac_mode, u16 threshold,
  *                   f32 x4 gains (16), f32 x2 reference (8))
  *   0x8F ACK       (2 bytes: u8 orig_inst, u8 ok)
@@ -311,25 +312,25 @@ static void stclUartSendStatus(void)
 
 static void stclUartSendScanData(const stcl_scan_result_t *r)
 {
-  float vals[11] = {
-    r->t_m1_up, r->t_s_up, r->t_m2_up,
-    r->t_m1_dn, r->t_s_dn, r->t_m2_dn,
-    r->r_up, r->r_dn, r->r_final,
-    r->cavity_out_mv, r->laser_out_mv,
-  };
+  // stcl_scan_result_t's leading 11 members are float, in wire order, so they
+  // can be copied out directly without an intermediate array.
+  #define STCL_SCAN_DATA_FLOATS_SIZE  (11 * sizeof(float))
 
-  uint8_t  data[sizeof(vals) + 1 + 4];
+  uint8_t  data[STCL_SCAN_DATA_FLOATS_SIZE + 1 + 1 + 4];
   uint32_t i = 0;
 
-  memcpy(&data[i], vals, sizeof(vals));
-  i += sizeof(vals);
+  memcpy(&data[i], r, STCL_SCAN_DATA_FLOATS_SIZE);
+  i += STCL_SCAN_DATA_FLOATS_SIZE;
   data[i++] = r->lock_enable;
+  data[i++] = r->peaks_valid;
   memcpy(&data[i], &r->scan_seq, sizeof(r->scan_seq));
   i += sizeof(r->scan_seq);
 
   uint8_t frame[STCL_UART_BUF_MAX];
   uint32_t len = stclUartBuildFrame(frame, INST_SCAN_DATA, data, (uint16_t)i);
   uartWrite(_DEF_UART2, frame, len);
+
+  #undef STCL_SCAN_DATA_FLOATS_SIZE
 }
 
 bool stclUartOpen(uint32_t baud)

@@ -22,16 +22,9 @@ extern DAC_HandleTypeDef hdac1;
 
 static uint32_t dacVoltageConvert(int32_t millivolt)
 {
-  if (millivolt < 0)
-  {
-    millivolt = 0;
-  }
-  if (millivolt > DAC_VDDA_MV)
-  {
-    millivolt = DAC_VDDA_MV;
-  }
+  millivolt = constrain_s32(millivolt, 0, DAC_VDDA_MV);
 
-  return ((uint32_t)millivolt * DAC_FULL_SCALE) / DAC_VDDA_MV;
+  return (uint32_t)map(millivolt, 0, DAC_VDDA_MV, 0, DAC_FULL_SCALE);
 }
 
 void dacInit(void)

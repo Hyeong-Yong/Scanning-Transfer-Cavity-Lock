@@ -20,6 +20,7 @@
 #define STCL_OUTPUT_LIMIT_MV      10000.0f
 #define STCL_DEFAULT_OFFSET_MV    0.0f
 #define STCL_PEAKS_PER_HALF       3
+#define STCL_RATIO_SANITY_LIMIT   10.0f   // reject near-zero-denominator ratio spikes
 
 static uint16_t g_threshold = 500;          // noise-floor threshold (LSB)
 static uint8_t  g_dac_mode  = STCL_DAC_MODE_EXTERNAL_8562;
@@ -93,16 +94,18 @@ static int stclFindPeaks(const uint16_t *buf, int start, int end, int *idx_out)
 
 // ---------------------------------------------------------------------------
 // 3.3 Sub-sample peak vertex via linearized inverse-Lorentzian quadratic fit.
+// [lo, hi) bounds the fit window to the caller's up- or down-scan half, so it
+// never pulls samples from the other scan direction across the midpoint.
 // ---------------------------------------------------------------------------
-static float stclFitPeak(const uint16_t *buf, uint32_t len, int idx)
+static float stclFitPeak(const uint16_t *buf, int lo, int hi, int idx)
 {
-  if (idx < STCL_FIT_HALF_WIDTH)
+  if (idx < lo + STCL_FIT_HALF_WIDTH)
   {
-    idx = STCL_FIT_HALF_WIDTH;
+    idx = lo + STCL_FIT_HALF_WIDTH;
   }
-  if (idx > (int)len - 1 - STCL_FIT_HALF_WIDTH)
+  if (idx > hi - 1 - STCL_FIT_HALF_WIDTH)
   {
-    idx = (int)len - 1 - STCL_FIT_HALF_WIDTH;
+    idx = hi - 1 - STCL_FIT_HALF_WIDTH;
   }
 
   float sum_z = 0.0f, sum_kz = 0.0f, sum_k2z = 0.0f;
@@ -170,28 +173,33 @@ void stclOnScanComplete(const uint16_t *buf, uint32_t len)
 
   if (have_up)
   {
-    r.t_m1_up = stclFitPeak(buf, len, up_idx[0]);
-    r.t_s_up  = stclFitPeak(buf, len, up_idx[1]);
-    r.t_m2_up = stclFitPeak(buf, len, up_idx[2]);
+    // fit window bounded to [0, half) so it can never pull samples from the
+    // down-scan half across the midpoint
+    r.t_m1_up = stclFitPeak(buf, 0, (int)half, up_idx[0]);
+    r.t_s_up  = stclFitPeak(buf, 0, (int)half, up_idx[1]);
+    r.t_m2_up = stclFitPeak(buf, 0, (int)half, up_idx[2]);
     r.peaks_valid |= 0x07;
 
     if (r.t_m2_up != r.t_m1_up)
     {
-      r.r_up = (r.t_s_up - r.t_m1_up) / (r.t_m2_up - r.t_m1_up);
+      r.r_up = stclClampF((r.t_s_up - r.t_m1_up) / (r.t_m2_up - r.t_m1_up),
+                           -STCL_RATIO_SANITY_LIMIT, STCL_RATIO_SANITY_LIMIT);
     }
   }
 
   if (have_dn)
   {
-    // down-scan retraces the same resonances in reverse spatial order: M2, S, M1
-    r.t_m2_dn = stclFitPeak(buf, len, dn_idx[0]);
-    r.t_s_dn  = stclFitPeak(buf, len, dn_idx[1]);
-    r.t_m1_dn = stclFitPeak(buf, len, dn_idx[2]);
+    // down-scan retraces the same resonances in reverse spatial order: M2, S, M1;
+    // fit window bounded to [half, len) for the same reason as the up-scan above
+    r.t_m2_dn = stclFitPeak(buf, (int)half, (int)len, dn_idx[0]);
+    r.t_s_dn  = stclFitPeak(buf, (int)half, (int)len, dn_idx[1]);
+    r.t_m1_dn = stclFitPeak(buf, (int)half, (int)len, dn_idx[2]);
     r.peaks_valid |= 0x38;
 
     if (r.t_m1_dn != r.t_m2_dn)
     {
-      r.r_dn = (r.t_s_dn - r.t_m2_dn) / (r.t_m1_dn - r.t_m2_dn);
+      r.r_dn = stclClampF((r.t_s_dn - r.t_m2_dn) / (r.t_m1_dn - r.t_m2_dn),
+                           -STCL_RATIO_SANITY_LIMIT, STCL_RATIO_SANITY_LIMIT);
     }
   }
 
@@ -218,9 +226,12 @@ void stclOnScanComplete(const uint16_t *buf, uint32_t len)
   else if (have_up)            cavity_pos = r.t_m1_up;
   else if (have_dn)            cavity_pos = r.t_m1_dn;
 
-  r.lock_enable = g_bump_lock_enable ? 1 : 0;
+  // Sample the lock flag once: it can be toggled asynchronously by the EXTI ISR
+  // (physical switch), and reading it twice could see two different values.
+  bool lock_enable = g_bump_lock_enable;
+  r.lock_enable = lock_enable ? 1 : 0;
 
-  if (!g_bump_lock_enable)
+  if (!lock_enable)
   {
     g_cavity_integral = 0.0f;
     g_laser_integral  = 0.0f;
@@ -303,7 +314,11 @@ bool stclGetLockEnable(void)
 
 void stclSetPiGains(const stcl_pi_gains_t *gains)
 {
+  // Multi-word write vs. the single-word ADC-ISR reads in stclOnScanComplete():
+  // guard against the ISR observing a torn (half-old, half-new) struct.
+  __disable_irq();
   g_gains = *gains;
+  __enable_irq();
 }
 
 void stclGetPiGains(stcl_pi_gains_t *gains)
@@ -313,7 +328,10 @@ void stclGetPiGains(stcl_pi_gains_t *gains)
 
 void stclSetReference(const stcl_reference_t *ref)
 {
+  // Same rationale as stclSetPiGains(): keep the ISR's read atomic.
+  __disable_irq();
   g_reference = *ref;
+  __enable_irq();
 }
 
 void stclGetReference(stcl_reference_t *ref)
@@ -372,8 +390,8 @@ void cliStcl(cli_args_t *args)
     cliPrintf("ref     : cavity=%.2f laser=%.4f\n", g_reference.cavity_ref, g_reference.laser_ref);
     if (has_result)
     {
-      cliPrintf("scan #%u : R_up=%.4f R_dn=%.4f R_final=%.4f cavity_out=%.1fmV laser_out=%.1fmV\n",
-                 (unsigned)r.scan_seq, r.r_up, r.r_dn, r.r_final, r.cavity_out_mv, r.laser_out_mv);
+      cliPrintf("scan #%u : R_up=%.4f R_dn=%.4f R_final=%.4f cavity_out=%.1fmV laser_out=%.1fmV peaks=0x%02X\n",
+                 (unsigned)r.scan_seq, r.r_up, r.r_dn, r.r_final, r.cavity_out_mv, r.laser_out_mv, r.peaks_valid);
     }
     else
     {
