@@ -192,13 +192,24 @@ SECTIONS
 
   .non_cache (NOLOAD):
   {
-    . = ALIGN(4);      
+    . = ALIGN(4);
     *(.non_cache)
-    *(.non_cache*)   
-    . = ALIGN(4);       
+    *(.non_cache*)
+    . = ALIGN(4);
   } >RAM4 AT> FLASH
-  
-  
+
+  /* Large DMA buffers (e.g. the STCL 100,000-sample ADC scan buffer) that don't fit
+   * in the 64K .non_cache region (SRAM4/D3). Placed in AXI SRAM (D1, 512K, otherwise
+   * unused) which is cacheable by default -- software must invalidate the D-Cache
+   * over this range after each DMA transfer before reading it. */
+  .dma_buffer (NOLOAD):
+  {
+    . = ALIGN(32);
+    *(.dma_buffer)
+    *(.dma_buffer*)
+    . = ALIGN(32);
+  } >AXI_RAM
+
   .lwip_sec (NOLOAD) :
   {
     . = ABSOLUTE(0x30000000);

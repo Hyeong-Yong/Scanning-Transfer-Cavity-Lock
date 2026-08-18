@@ -12,16 +12,15 @@
 #include "def.h"
 #include "main.h"
 
-#define _USE_FREERTOS
-#define _USE_HW_ETHERNET
-#define _USE_HW_ETHERNET_UDP
-
 
 #define _USE_HW_ADC
-#define 	 HW_ADC_MAX_CH			1
-#define         ADC_BUF_SIZE        2000    /* Size of array containing ADC converted values */
 
-#define _USE_HW_OVTOCT
+#define _USE_HW_STCL
+#define      HW_STCL_SCAN_BUF_SIZE      100000  /* 10 MSPS * 10 ms scan period, ADC1/ADC2 dual-interleaved samples */
+#define      HW_STCL_UART_PKT_BUF_MAX   64
+
+#define _USE_HW_DAC
+#define      HW_DAC_MAX_CH              2       /* internal DAC1: CH1=Cavity PZT(PA4), CH2=Slave laser(PA5) */
 
 #define _USE_HW_LED
 #define      HW_LED_MAX_CH          3
@@ -30,7 +29,7 @@
 #define _USE_HW_USB
 #define      HW_USB_MAX_CH          1
 #define _USE_HW_CDC
-#define      HW_USB_CDC             1           
+#define      HW_USB_CDC             1
 
 #define _USE_HW_UART
 #define      HW_UART_MAX_CH         2
@@ -51,8 +50,6 @@
 #define      HW_SPI_MAX_CH			1
 
 #define _USE_HW_DAC8562
-#define _USE_HW_GALVANO
-#define 	 HW_GALVANO_PKT_BUF_MAX 33
 
 
 typedef enum

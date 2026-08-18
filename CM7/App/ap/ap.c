@@ -1,17 +1,15 @@
 
 
 #include "ap.h"
-#include "cmsis_os.h"
 
 void apInit(void)
 {
   cliOpen(_DEF_UART2, 115200);
   cliLogo();
-  //ovtOct_init();
 
-  //galvanoInit();
-  //dac8562_init();
+  stclUartOpen(115200);
   timStart();
+  stclStart();
 }
 
 void apMain(void)
@@ -29,13 +27,8 @@ void apMain(void)
       ledToggle(_DEF_LED1);
 
     }
-    //ovtOct_GUI_Run();
-    
-    
 
-   cliMain();
-   #ifdef _USE_FREERTOS
-   osDelay(1);
-   #endif
+    stclUartTask();
+    cliMain();
   }
 }

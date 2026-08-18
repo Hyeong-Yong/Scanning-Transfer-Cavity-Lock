@@ -19,8 +19,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define _DEF_OVTOCT1          0
-#define _DEF_GALVANO1         1
+#define _DEF_STCL1            0
 
 #define _DEF_LED1             0
 #define _DEF_LED2             1

@@ -22,19 +22,17 @@ extern "C" {
 #include "uart.h"
 #include "usb.h"
 #include "cdc.h"
-#include "ovtoct.h"
 //#include "qspi.h"
 #include "spi.h"
 
-#include "galvano.h"
-//#include "dac8562.h"
+#include "dac8562.h"
+#include "dac.h"
+#include "stcl.h"
+#include "stcl_uart.h"
 
 #include "flash.h"
 #include "sdram.h"
 #include "tim.h"
-
-//#include "ethernet.h"
-//#include "ethernet_udp.h"
 
 void hwInit(void);
 

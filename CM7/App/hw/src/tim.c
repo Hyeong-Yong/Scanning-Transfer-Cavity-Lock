@@ -9,14 +9,9 @@ void timInit(void)
 }
 
 
-//TIMER2 : 100MHz/100 = 1Mhz => 1 us
-void delay_us(uint32_t us){
-	//__HAL_TIM_SET_COUNTER(&htim2, 0);
-	htim2.Instance->CNT = 0;
-	while(htim2.Instance->CNT<us);
-}
-
-
+/* TIM2 is dedicated as the 10 MHz ADC1 hardware trigger (TRGO=Update, ETR reset from
+ * the scan-driver trigger). Starting its base counter here lets it free-run and
+ * generate the trigger train consumed by ADC1/DMA1 in circular mode. */
 void timStart(){
 	HAL_TIM_Base_Start(&htim2);
 }

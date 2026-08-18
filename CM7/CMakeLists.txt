@@ -65,8 +65,8 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     App/hw
     App/hw/include
     App/hw/include/qspi
-    App/hw/include/ovtoct
     App/hw/include/galvano
+    App/hw/include/stcl
 
     # USB
     App/hw/src/usb
@@ -75,20 +75,6 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
     # QSPI
     App/hw/include/qspi
-
-    # IEC 61850
-    App/Modules/libiec61850/config
-    App/Modules/libiec61850/hal/Inc
-    App/Modules/libiec61850/iec61850/Inc
-    App/Modules/libiec61850/sampled_values
-    App/Modules/libiec61850/Src/common/Inc
-    App/Modules/libiec61850/Src/logging
-    App/Modules/libiec61850/Src/mms/Inc
-    App/Modules/libiec61850/Src/mms/Inc_private
-    App/Modules/SV/Inc
-    
-
-    
 
     #freertos
     #App/Middlewares/FreeRTOS/Source/include
@@ -119,26 +105,17 @@ file(GLOB SRC_FILES CONFIGURE_DEPENDS
     App/common/src/*.c
     App/hw/*.c
     App/hw/src/*.c
-    
-    # galvano
+
+    # galvano (external SPI DAC8562 driver only)
     App/hw/src/galvano/*.c
 
-    # ovtoct
-    App/hw/src/ovtoct/*.c
+    # stcl
+    App/hw/src/stcl/*.c
 
     # USB
     App/hw/src/usb/*.c
     App/hw/src/usb/usb_cdc/*.c
     App/Middlewares/STM32_USB_Device_Library/Src/*.c
-
-    # IEC 61850
-    App/Modules/libiec61850/hal/Src/*.c
-    App/Modules/libiec61850/sampled_values/*.c
-    App/Modules/libiec61850/Src/mms/asn1/*.c
-    App/Modules/SV/Src/*.c
-
-
-
 
     #freertos
     #App/Middlewares/FreeRTOS/Source/*.c

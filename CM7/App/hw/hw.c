@@ -7,7 +7,6 @@
 
 
 #include "hw.h"
-#include "ethernet_udp.h"
 
 
 void hwInit(void)
@@ -23,16 +22,15 @@ void hwInit(void)
   sdramInit();
   spiInit();
   spiBegin(_DEF_SPI1);
+  dac8562_init();
+  dacInit();
   adcInit();
   cdcInit();
   usbInit();
   timInit();
   usbBegin(USB_CDC_MODE);
   uartOpen(_DEF_UART2, 115200);
-
-  //etnetInit();
-  //etnetUdpInit();
-  
+  stclInit();
 
   logPrintf("\r\n[ Firmware Begin... ]\r\n");
   logPrintf("Booting..Clock\t: %d Mhz\r\n", (int)HAL_RCC_GetSysClockFreq()/1000000);
