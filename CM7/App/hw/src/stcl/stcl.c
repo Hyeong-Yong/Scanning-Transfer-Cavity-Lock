@@ -393,7 +393,7 @@ void cliStcl(cli_args_t *args)
     cliPrintf("dacmode : %s\n", g_dac_mode == STCL_DAC_MODE_INTERNAL ? "internal" : "external");
     cliPrintf("gains   : cavity(Kp=%.4f Ki=%.4f) laser(Kp=%.4f Ki=%.4f)\n",
                g_gains.cavity_kp, g_gains.cavity_ki, g_gains.laser_kp, g_gains.laser_ki);
-    cliPrintf("ref     : cavity=%.2f laser=%.4f\n", g_reference.cavity_ref, g_reference.laser_ref);
+    cliPrintf("ref     : cavity=%.4f laser=%.4f\n", g_reference.cavity_ref, g_reference.laser_ref);
     if (has_result)
     {
       cliPrintf("scan #%u : R_up=%.4f R_dn=%.4f R_final=%.4f cavity_out=%.1fmV laser_out=%.1fmV peaks=0x%02X\n",
