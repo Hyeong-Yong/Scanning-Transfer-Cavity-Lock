@@ -70,7 +70,10 @@ typedef struct
 bool stclInit(void);
 void stclStart(void);
 
-// Called from adc.c's HAL_ADC_ConvCpltCallback() once per finished 10 ms scan.
+// Called once per finished 10 ms scan, from whichever of adc.c's
+// HAL_ADC_ConvHalfCpltCallback()/HAL_ADC_ConvCpltCallback() just completed
+// (the two halves of adc.c's ping-pong buffer alternate, but this still fires
+// once every 10 ms either way).
 void stclOnScanComplete(const uint16_t *buf, uint32_t len);
 
 void stclSetLockEnable(bool enable);

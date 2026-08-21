@@ -12,6 +12,12 @@
 
 // ---------------------------------------------------------------------------
 // Tunables (spec section 3.2)
+//
+// Real-time budget: stclOnScanComplete() runs entirely inside the ADC/DMA ISR
+// (ADC_IRQn), once per 10 ms scan (see adc.c). stclFindPeaks()/stclFitPeak()'s
+// worst case is a few thousand bounded int/float ops -- comfortably under
+// budget today, but re-check against the 10 ms window if STCL_STRIDE or
+// STCL_ROI_HALF_WIDTH are ever tightened enough to change that.
 // ---------------------------------------------------------------------------
 #define STCL_STRIDE               10
 #define STCL_ROI_HALF_WIDTH       1000
@@ -298,8 +304,8 @@ bool stclInit(void)
 void stclStart(void)
 {
   // Acquisition itself is fully hardware/interrupt driven (TIM2 -> ADC1 -> DMA1
-  // circular -> HAL_ADC_ConvCpltCallback() -> stclOnScanComplete()); nothing to
-  // poll here.
+  // circular over a ping-pong buffer -> HAL_ADC_ConvHalfCpltCallback()/
+  // HAL_ADC_ConvCpltCallback() -> stclOnScanComplete()); nothing to poll here.
 }
 
 void stclSetLockEnable(bool enable)

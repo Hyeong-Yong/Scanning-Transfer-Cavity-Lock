@@ -62,6 +62,22 @@ static void dac8562_writeReg(uint8_t cmd_byte, uint16_t data_byte) {
 
 static void dac8562_writeData(uint8_t cmd_byte, uint16_t input) {
 
+#ifdef _USE_DAC8562_DMA
+	/* dac8562_writeVoltage_AB()/stclOnScanComplete() issue two back-to-back
+	 * writes (channel A then B) with no gap. spiDmaTxStart() is fire-and-forget
+	 * (HAL_SPI_Transmit_DMA() silently no-ops if the peripheral is still busy),
+	 * and buf[]/CS are shared/reused here, so without waiting for the previous
+	 * transfer to finish first, the second write can corrupt the first one's
+	 * in-flight bytes or be dropped outright. This runs from ISR context
+	 * (ADC_IRQn), so wait on a bounded spin count rather than millis()/SysTick,
+	 * which does not advance while a higher-priority ISR is running. A 3-byte
+	 * SPI transfer completes in about 1us at the configured baud rate, so this
+	 * spin is negligible against the 10ms scan budget. */
+	for (uint32_t spin = 0; spin < 100000 && !spiDmaTxIsDone(spi_ch); spin++)
+	{
+	}
+#endif
+
 	buf[0]= cmd_byte;
 	buf[1] = (input >> 8) & 0xFF; // Mid_byte
 	buf[2] = input & 0xFF;  //Last_byte

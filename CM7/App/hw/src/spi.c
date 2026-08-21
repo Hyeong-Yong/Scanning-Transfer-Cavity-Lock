@@ -319,6 +319,14 @@ void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)
   if(hspi->Instance == spi_tbl[_DEF_SPI1].h_spi->Instance){
 		gpioPinWrite(GPIO_DAC8562_SYNC, _DEF_RESET);
   }
+
+  for (int i=0; i<SPI_MAX_CH; i++)
+  {
+    if (hspi->Instance == spi_tbl[i].h_spi->Instance)
+    {
+      spi_tbl[i].is_tx_done = true;
+    }
+  }
 }
 
 void HAL_SPI_RxCpltCallback(SPI_HandleTypeDef *hspi)
