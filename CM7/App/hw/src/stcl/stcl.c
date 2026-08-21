@@ -416,6 +416,44 @@ void cliStcl(cli_args_t *args)
     else if (args->isStr(1, "external") == true) stclSetDacMode(STCL_DAC_MODE_EXTERNAL_8562);
     else ret = false;
   }
+  else if (args->argc == 1 && args->isStr(0, "gains") == true)
+  {
+    cliPrintf("gains : cavity(Kp=%.4f Ki=%.4f) laser(Kp=%.4f Ki=%.4f)\n",
+               g_gains.cavity_kp, g_gains.cavity_ki, g_gains.laser_kp, g_gains.laser_ki);
+  }
+  else if (args->argc == 5 && args->isStr(0, "gains") == true)
+  {
+    stcl_pi_gains_t gains;
+    gains.cavity_kp = args->getFloat(1);
+    gains.cavity_ki = args->getFloat(2);
+    gains.laser_kp  = args->getFloat(3);
+    gains.laser_ki  = args->getFloat(4);
+    stclSetPiGains(&gains);
+    cliPrintf("gains set : cavity(Kp=%.4f Ki=%.4f) laser(Kp=%.4f Ki=%.4f)\n",
+               gains.cavity_kp, gains.cavity_ki, gains.laser_kp, gains.laser_ki);
+  }
+  else if (args->argc == 1 && args->isStr(0, "ref") == true)
+  {
+    cliPrintf("ref : cavity=%.4f laser=%.4f\n", g_reference.cavity_ref, g_reference.laser_ref);
+  }
+  else if (args->argc == 3 && args->isStr(0, "ref") == true)
+  {
+    stcl_reference_t ref;
+    ref.cavity_ref = args->getFloat(1);
+    ref.laser_ref  = args->getFloat(2);
+    stclSetReference(&ref);
+    cliPrintf("ref set : cavity=%.4f laser=%.4f\n", ref.cavity_ref, ref.laser_ref);
+  }
+  else if (args->argc == 1 && args->isStr(0, "threshold") == true)
+  {
+    cliPrintf("threshold : %u\n", g_threshold);
+  }
+  else if (args->argc == 2 && args->isStr(0, "threshold") == true)
+  {
+    uint16_t threshold = (uint16_t)args->getData(1);
+    stclSetThreshold(threshold);
+    cliPrintf("threshold set : %u\n", threshold);
+  }
   else
   {
     ret = false;
@@ -426,6 +464,12 @@ void cliStcl(cli_args_t *args)
     cliPrintf("stcl status\n");
     cliPrintf("stcl lock on|off\n");
     cliPrintf("stcl dacmode internal|external\n");
+    cliPrintf("stcl gains                                     - show PI gains\n");
+    cliPrintf("stcl gains <cavity_kp> <cavity_ki> <laser_kp> <laser_ki> - set PI gains\n");
+    cliPrintf("stcl ref                                        - show references\n");
+    cliPrintf("stcl ref <cavity_ref> <laser_ref>               - set references\n");
+    cliPrintf("stcl threshold                                  - show peak threshold\n");
+    cliPrintf("stcl threshold <value>                          - set peak threshold\n");
   }
 }
 #endif

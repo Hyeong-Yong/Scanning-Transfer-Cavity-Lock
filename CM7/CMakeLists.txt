@@ -65,7 +65,6 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     App/hw
     App/hw/include
     App/hw/include/qspi
-    App/hw/include/galvano
     App/hw/include/stcl
 
     # USB
@@ -106,10 +105,7 @@ file(GLOB SRC_FILES CONFIGURE_DEPENDS
     App/hw/*.c
     App/hw/src/*.c
 
-    # galvano (external SPI DAC8562 driver only)
-    App/hw/src/galvano/*.c
-
-    # stcl
+    # stcl (STCL algorithm/protocol + external SPI DAC8562 driver)
     App/hw/src/stcl/*.c
 
     # USB

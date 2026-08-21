@@ -44,6 +44,16 @@ static uint16_t adc_buf_1[ADC_SCAN_BUF_SIZE];
 
 static bool is_init = false;
 
+/* CLI debug capture: a short snapshot of raw samples from the start of one
+ * scan, for eyeballing over the terminal -- printing all 100,000 samples per
+ * scan would be useless to read. Runs alongside the normal stcl pipeline
+ * without disturbing it. */
+#define ADC_DEBUG_SAMPLE_COUNT   16
+
+static volatile bool debug_capture_armed = false;
+static volatile bool debug_data_ready    = false;
+static uint16_t       debug_snapshot[ADC_DEBUG_SAMPLE_COUNT];
+
 #ifdef _USE_HW_CLI
 static void cliADC(cli_args_t *args);
 #endif
@@ -51,6 +61,14 @@ static void cliADC(cli_args_t *args);
 static void adcProcessBuffer(uint16_t *buf)
 {
   SCB_InvalidateDCache_by_Addr((uint32_t *)buf, ADC_SCAN_BUF_SIZE * sizeof(uint16_t));
+
+  if (debug_capture_armed)
+  {
+    memcpy(debug_snapshot, buf, sizeof(debug_snapshot));
+    debug_capture_armed = false;
+    debug_data_ready = true;
+  }
+
   stclOnScanComplete(buf, ADC_SCAN_BUF_SIZE);
 }
 
@@ -127,8 +145,53 @@ bool adcIsInit(void)
 #ifdef _USE_HW_CLI
 void cliADC(cli_args_t *args)
 {
-  UNUSED(args);
-  cliPrintf("adc init : %s\n", is_init ? "OK" : "NO");
+  bool ret = true;
+
+  if (args->argc == 1 && args->isStr(0, "run") == true)
+  {
+    cliPrintf("ADC test: first %d raw samples of each scan (Ctrl+C to stop)\n", ADC_DEBUG_SAMPLE_COUNT);
+
+    while (cliKeepLoop())
+    {
+      debug_data_ready = false;
+      debug_capture_armed = true;
+
+      uint32_t pre_time = millis();
+      while (!debug_data_ready && (millis() - pre_time < 100))
+      {
+      }
+
+      if (debug_data_ready)
+      {
+        cliPrintf("-------------------------\n");
+        for (int i = 0; i < ADC_DEBUG_SAMPLE_COUNT; i++)
+        {
+          cliPrintf("[%2d] %u\n", i, debug_snapshot[i]);
+        }
+      }
+      else
+      {
+        debug_capture_armed = false;
+        cliPrintf("ADC capture timeout -- is the scan trigger running?\n");
+      }
+
+      delay(500);
+    }
+  }
+  else if (args->argc == 0)
+  {
+    cliPrintf("adc init : %s\n", is_init ? "OK" : "NO");
+  }
+  else
+  {
+    ret = false;
+  }
+
+  if (ret == false)
+  {
+    cliPrintf("adc          - show init status\n");
+    cliPrintf("adc run      - print a short raw-sample snapshot per scan\n");
+  }
 }
 #endif
 
