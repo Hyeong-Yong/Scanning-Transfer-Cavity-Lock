@@ -66,6 +66,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     App/hw/include
     App/hw/include/qspi
     App/hw/include/stcl
+    App/hw/include/stcl/compensation
 
     # USB
     App/hw/src/usb
@@ -107,6 +108,7 @@ file(GLOB SRC_FILES CONFIGURE_DEPENDS
 
     # stcl (STCL algorithm/protocol + external SPI DAC8562 driver)
     App/hw/src/stcl/*.c
+    App/hw/src/stcl/compensation/*.c
 
     # USB
     App/hw/src/usb/*.c

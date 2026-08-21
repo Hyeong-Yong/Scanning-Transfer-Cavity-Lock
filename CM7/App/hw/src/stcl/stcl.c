@@ -9,6 +9,7 @@
 #include "cli.h"
 #include "dac.h"
 #include "dac8562.h"
+#include "compensation.h"
 
 // ---------------------------------------------------------------------------
 // Tunables (spec section 3.2)
@@ -256,7 +257,15 @@ void stclOnScanComplete(const uint16_t *buf, uint32_t len)
     r.cavity_out_mv = stclClampF(STCL_DEFAULT_OFFSET_MV + cavity_ctrl,
                                   -STCL_OUTPUT_LIMIT_MV, STCL_OUTPUT_LIMIT_MV);
 
-    float laser_error = g_reference.laser_ref - r.r_final;
+    float laser_target = g_reference.laser_ref;
+    if (compIsEnabled())
+    {
+      // Environmental (T/P/RH) drift of air's refractive index dispersion
+      // shifts where R_final needs to sit for a physically fixed lock point;
+      // see compensation.h for the model and its caveats.
+      laser_target += compGetReferenceCorrection();
+    }
+    float laser_error = laser_target - r.r_final;
     g_laser_integral = stclClampF(g_laser_integral + laser_error,
                                    -STCL_ANTI_WINDUP_LIMIT, STCL_ANTI_WINDUP_LIMIT);
     float laser_ctrl = g_gains.laser_kp * laser_error + g_gains.laser_ki * g_laser_integral;
@@ -295,6 +304,8 @@ void HAL_GPIO_EXTI_Callback(uint16_t gpio_pin)
 // ---------------------------------------------------------------------------
 bool stclInit(void)
 {
+  compInit();
+
 #ifdef _USE_HW_CLI
   cliAdd("stcl", cliStcl);
 #endif
