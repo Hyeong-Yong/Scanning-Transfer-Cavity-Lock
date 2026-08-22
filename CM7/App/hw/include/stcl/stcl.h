@@ -3,7 +3,7 @@
  *
  * STCL (Scanning Transfer Cavity Lock) core algorithm:
  *   - fast peak search over one 10 ms scan (83,334 samples, 41,667 packed words)
- *   - sub-sample peak timing via 9-point inverse-Lorentzian quadratic fit
+ *   - sub-sample peak timing via configurable inverse-Lorentzian quadratic fit
  *   - up/down-scan ratio averaging for slave-laser drift compensation
  *   - position-form PI feedback (cavity PZT + slave laser current) with anti-windup
  *
@@ -49,6 +49,35 @@ typedef struct
   float laser_ref;    // target R_final ratio
 } stcl_reference_t;
 
+/* All user-tunable values persisted in the reserved internal-flash sector.
+ * Runtime-only state (lock enable, PI integrators and scan results) is
+ * deliberately excluded so every boot begins with both outputs safely off. */
+typedef struct
+{
+  uint32_t stride;
+  uint32_t roi_half_width;
+  uint32_t fit_half_width;
+  uint16_t threshold;
+  uint8_t  dac_mode;
+  uint8_t  reference_valid;
+  stcl_pi_gains_t gains;
+  stcl_reference_t reference;
+} stcl_settings_t;
+
+typedef struct
+{
+  uint8_t  active;
+  uint8_t  reference_valid;
+  uint8_t  settings_dirty;
+  uint8_t  loaded_from_flash;
+  uint8_t  last_save_ok;
+  uint8_t  reserved;
+  uint16_t samples_collected;
+  uint16_t target_samples;
+  uint16_t samples_averaged;
+  uint32_t completion_seq;
+} stcl_reference_capture_status_t;
+
 typedef struct
 {
   float    t_m1_up;
@@ -65,29 +94,45 @@ typedef struct
   uint8_t  lock_enable;
   uint8_t  peaks_valid;   // bit0..2 = up M1/S/M2 found, bit3..5 = down M2/S/M1 found
   uint32_t scan_seq;
+  float    cavity_pos;    // M1 down-scan mirrored into up-scan coordinates, then averaged
 } stcl_scan_result_t;
 
 bool stclInit(void);
-void stclStart(void);
+void stclTask(void);
 
-// Called once per finished 10.00008 ms scan when either native DMA double-buffer
-// target completes. The two 83,334-sample targets alternate.
-void stclOnScanComplete(const uint16_t *buf, uint32_t len);
+// Called by adcTask() in main-loop context for each completed 10.00008 ms scan.
+// The supplied DMA buffer remains safe only until hardware switches back to it.
+void stclProcessScan(const uint16_t *buf, uint32_t len);
 
-void stclSetLockEnable(bool enable);
+bool stclSetLockEnable(bool enable);
 bool stclGetLockEnable(void);
 
-void stclSetPiGains(const stcl_pi_gains_t *gains);
+bool stclSetPiGains(const stcl_pi_gains_t *gains);
 void stclGetPiGains(stcl_pi_gains_t *gains);
 
-void stclSetReference(const stcl_reference_t *ref);
+bool stclSetReference(const stcl_reference_t *ref);
 void stclGetReference(stcl_reference_t *ref);
+bool stclIsReferenceValid(void);
 
-void stclSetDacMode(uint8_t mode);
+bool stclStartReferenceCapture(void);  // averages 10 fully valid scans
+void stclCancelReferenceCapture(void);
+void stclGetReferenceCaptureStatus(stcl_reference_capture_status_t *status);
+
+bool stclSetDacMode(uint8_t mode);
 uint8_t stclGetDacMode(void);
 
-void stclSetThreshold(uint16_t threshold);
+bool stclSetThreshold(uint16_t threshold);
 uint16_t stclGetThreshold(void);
+
+bool stclSetPeakSearchConfig(uint32_t stride, uint32_t roi_half_width,
+                             uint32_t fit_half_width);
+void stclGetPeakSearchConfig(uint32_t *stride, uint32_t *roi_half_width,
+                             uint32_t *fit_half_width);
+
+bool stclSaveSettings(void);
+bool stclReloadSettings(void);
+bool stclRestoreDefaultSettings(void);
+bool stclIsSettingsDirty(void);
 
 // Copies out the most recently computed scan result. Returns false if no scan has
 // completed yet.

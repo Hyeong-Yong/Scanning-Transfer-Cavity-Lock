@@ -46,7 +46,11 @@ _Min_Stack_Size = 0x1000; /* required amount of stack */
 /* Specify the memory areas */
 MEMORY
 {
-	FLASH (rx)      : ORIGIN = 0x08000000, LENGTH = 1024K
+	/* Bank 1 sector 7 (the final 128 KiB) is deliberately excluded from the
+	 * application image and reserved for the CRC-protected STCL settings
+	 * record. STM32H747 flash sectors are 128 KiB. */
+	FLASH (rx)      : ORIGIN = 0x08000000, LENGTH = 896K
+	STCL_SETTINGS (r) : ORIGIN = 0x080E0000, LENGTH = 128K
 	RAM (xrw)       : ORIGIN = 0x20000000, LENGTH = 128K	/* DTCM memory. */
 	ITCMRAM (xrw)   : ORIGIN = 0x00000000, LENGTH = 64K
 	RAM1 (xrw)      : ORIGIN = 0x30000000, LENGTH = 128K /* .lwip_sec declared here. */
@@ -61,6 +65,9 @@ MEMORY
 /* Define output sections */
 SECTIONS
 {
+  __stcl_settings_start__ = ORIGIN(STCL_SETTINGS);
+  __stcl_settings_end__ = ORIGIN(STCL_SETTINGS) + LENGTH(STCL_SETTINGS);
+
   /* The startup code goes first into FLASH */
   .isr_vector :
   {

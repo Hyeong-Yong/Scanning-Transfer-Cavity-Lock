@@ -49,6 +49,10 @@ _Min_Stack_Size = 0x1000; /* required amount of stack */
 /* Define output sections */
 SECTIONS
 {
+  /* Keep the persistence symbols available in RAM-debug builds too. */
+  __stcl_settings_start__ = 0x080E0000;
+  __stcl_settings_end__ = 0x08100000;
+
   /* The startup code goes first into RAM_EXEC */
   .isr_vector :
   {

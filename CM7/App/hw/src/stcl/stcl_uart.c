@@ -20,14 +20,22 @@
  *   0x07 STREAM_START      (no data)
  *   0x08 STREAM_STOP       (no data)
  *   0x09 GET_SCAN_DATA     (no data, one-shot)
+ *   0x0A CAPTURE_REFERENCE (no data; average 10 complete scans, then save)
+ *   0x0B SAVE_SETTINGS     (no data; rejected while lock/capture is active)
+ *   0x0C SET_SEARCH_CONFIG (12 bytes: u32 stride, roi_half_width, fit_half_width)
+ *   0x0D RESTORE_DEFAULTS  (no data; also invalidates the reference)
  *
  * MCU -> Host instructions:
  *   0x81 SCAN_DATA (50 bytes: f32 t_m1_up,t_s_up,t_m2_up,t_m1_dn,t_s_dn,t_m2_dn,
  *                              r_up,r_dn,r_final,cavity_out_mv,laser_out_mv (44),
  *                   u8 lock_enable (1), u8 peaks_valid (1, bit0..2=up M1/S/M2 found,
  *                   bit3..5=down M2/S/M1 found), u32 scan_seq (4))
- *   0x82 STATUS    (28 bytes: u8 lock_enable, u8 dac_mode, u16 threshold,
- *                   f32 x4 gains (16), f32 x2 reference (8))
+ *   0x82 STATUS    (55 bytes: original 28-byte prefix, then u32 stride/roi/fit,
+ *                   u8 ref_valid/capture_active/settings_dirty/flash_loaded/
+ *                   last_save_ok, u16 collected/target/averaged, u32 completion_seq)
+ *   0x83 REFERENCE_CAPTURED
+ *                  (16 bytes: u8 ref_valid,last_save_ok,u16 averaged,
+ *                   f32 cavity_ref,laser_ref,u32 completion_seq)
  *   0x8F ACK       (2 bytes: u8 orig_inst, u8 ok)
  */
 #include "stcl_uart.h"
@@ -36,6 +44,7 @@
 #include "stcl.h"
 #include "uart.h"
 #include "crc.h"
+#include <stddef.h>
 
 enum
 {
@@ -48,9 +57,14 @@ enum
   INST_STREAM_START     = 0x07,
   INST_STREAM_STOP      = 0x08,
   INST_GET_SCAN_DATA    = 0x09,
+  INST_CAPTURE_REFERENCE = 0x0A,
+  INST_SAVE_SETTINGS     = 0x0B,
+  INST_SET_SEARCH_CONFIG = 0x0C,
+  INST_RESTORE_DEFAULTS  = 0x0D,
 
   INST_SCAN_DATA        = 0x81,
   INST_STATUS           = 0x82,
+  INST_REFERENCE_CAPTURED = 0x83,
   INST_ACK              = 0x8F,
 };
 
@@ -67,6 +81,12 @@ enum
 };
 
 #define STCL_UART_BUF_MAX   HW_STCL_UART_PKT_BUF_MAX
+#define STCL_STATUS_DATA_SIZE  55U
+
+_Static_assert(STCL_STATUS_DATA_SIZE + 7U <= STCL_UART_BUF_MAX,
+               "STCL status frame exceeds the protocol buffer");
+_Static_assert(offsetof(stcl_scan_result_t, lock_enable) == 11U * sizeof(float),
+               "STCL scan wire prefix no longer matches stcl_scan_result_t");
 
 static uint8_t  rx_state = STATE_HEADER;
 static uint8_t  rx_buf[STCL_UART_BUF_MAX];   // STX, LEN_L, LEN_H, INST, DATA...
@@ -76,11 +96,13 @@ static uint16_t rx_crc = 0;
 
 static bool     g_streaming = false;
 static uint32_t g_last_streamed_seq = 0xFFFFFFFF;
+static uint32_t g_last_capture_completion_seq = 0U;
 
 static void stclUartOnPacket(uint8_t inst, const uint8_t *data, uint16_t len);
 static void stclUartSendAck(uint8_t orig_inst, bool ok);
 static void stclUartSendStatus(void);
 static void stclUartSendScanData(const stcl_scan_result_t *r);
+static void stclUartSendReferenceCaptured(const stcl_reference_capture_status_t *capture);
 
 static uint32_t stclUartBuildFrame(uint8_t *out, uint8_t inst, const uint8_t *data, uint16_t data_len)
 {
@@ -181,10 +203,9 @@ static void stclUartOnPacket(uint8_t inst, const uint8_t *data, uint16_t len)
     break;
 
   case INST_SET_LOCK_ENABLE:
-    if (len >= 1)
+    if (len == 1U)
     {
-      stclSetLockEnable(data[0] != 0);
-      stclUartSendAck(inst, true);
+      stclUartSendAck(inst, stclSetLockEnable(data[0] != 0U));
     }
     else
     {
@@ -193,12 +214,11 @@ static void stclUartOnPacket(uint8_t inst, const uint8_t *data, uint16_t len)
     break;
 
   case INST_SET_PI_GAINS:
-    if (len >= sizeof(stcl_pi_gains_t))
+    if (len == sizeof(stcl_pi_gains_t))
     {
       stcl_pi_gains_t gains;
       memcpy(&gains, data, sizeof(gains));
-      stclSetPiGains(&gains);
-      stclUartSendAck(inst, true);
+      stclUartSendAck(inst, stclSetPiGains(&gains));
     }
     else
     {
@@ -207,12 +227,11 @@ static void stclUartOnPacket(uint8_t inst, const uint8_t *data, uint16_t len)
     break;
 
   case INST_SET_REFERENCE:
-    if (len >= sizeof(stcl_reference_t))
+    if (len == sizeof(stcl_reference_t))
     {
       stcl_reference_t ref;
       memcpy(&ref, data, sizeof(ref));
-      stclSetReference(&ref);
-      stclUartSendAck(inst, true);
+      stclUartSendAck(inst, stclSetReference(&ref));
     }
     else
     {
@@ -221,10 +240,9 @@ static void stclUartOnPacket(uint8_t inst, const uint8_t *data, uint16_t len)
     break;
 
   case INST_SET_DAC_MODE:
-    if (len >= 1)
+    if (len == 1U)
     {
-      stclSetDacMode(data[0]);
-      stclUartSendAck(inst, true);
+      stclUartSendAck(inst, stclSetDacMode(data[0]));
     }
     else
     {
@@ -233,11 +251,10 @@ static void stclUartOnPacket(uint8_t inst, const uint8_t *data, uint16_t len)
     break;
 
   case INST_SET_THRESHOLD:
-    if (len >= 2)
+    if (len == 2U)
     {
       uint16_t threshold = data[0] | (data[1] << 8);
-      stclSetThreshold(threshold);
-      stclUartSendAck(inst, true);
+      stclUartSendAck(inst, stclSetThreshold(threshold));
     }
     else
     {
@@ -269,6 +286,31 @@ static void stclUartOnPacket(uint8_t inst, const uint8_t *data, uint16_t len)
     break;
   }
 
+  case INST_CAPTURE_REFERENCE:
+    stclUartSendAck(inst, len == 0U && stclStartReferenceCapture());
+    break;
+
+  case INST_SAVE_SETTINGS:
+    stclUartSendAck(inst, len == 0U && stclSaveSettings());
+    break;
+
+  case INST_SET_SEARCH_CONFIG:
+    if (len == 3U * sizeof(uint32_t))
+    {
+      uint32_t values[3];
+      memcpy(values, data, sizeof(values));
+      stclUartSendAck(inst, stclSetPeakSearchConfig(values[0], values[1], values[2]));
+    }
+    else
+    {
+      stclUartSendAck(inst, false);
+    }
+    break;
+
+  case INST_RESTORE_DEFAULTS:
+    stclUartSendAck(inst, len == 0U && stclRestoreDefaultSettings());
+    break;
+
   default:
     stclUartSendAck(inst, false);
     break;
@@ -290,7 +332,10 @@ static void stclUartSendStatus(void)
   stclGetPiGains(&gains);
   stclGetReference(&ref);
 
-  uint8_t  data[2 + 2 + sizeof(gains) + sizeof(ref)];
+  stcl_reference_capture_status_t capture;
+  stclGetReferenceCaptureStatus(&capture);
+
+  uint8_t  data[STCL_STATUS_DATA_SIZE];
   uint32_t i = 0;
 
   data[i++] = stclGetLockEnable() ? 1 : 0;
@@ -305,8 +350,54 @@ static void stclUartSendStatus(void)
   memcpy(&data[i], &ref, sizeof(ref));
   i += sizeof(ref);
 
+  uint32_t stride, roi, fit;
+  stclGetPeakSearchConfig(&stride, &roi, &fit);
+  memcpy(&data[i], &stride, sizeof(stride)); i += sizeof(stride);
+  memcpy(&data[i], &roi, sizeof(roi));       i += sizeof(roi);
+  memcpy(&data[i], &fit, sizeof(fit));       i += sizeof(fit);
+
+  data[i++] = capture.reference_valid;
+  data[i++] = capture.active;
+  data[i++] = capture.settings_dirty;
+  data[i++] = capture.loaded_from_flash;
+  data[i++] = capture.last_save_ok;
+  memcpy(&data[i], &capture.samples_collected, sizeof(capture.samples_collected));
+  i += sizeof(capture.samples_collected);
+  memcpy(&data[i], &capture.target_samples, sizeof(capture.target_samples));
+  i += sizeof(capture.target_samples);
+  memcpy(&data[i], &capture.samples_averaged, sizeof(capture.samples_averaged));
+  i += sizeof(capture.samples_averaged);
+  memcpy(&data[i], &capture.completion_seq, sizeof(capture.completion_seq));
+  i += sizeof(capture.completion_seq);
+
+  if (i != sizeof(data))
+  {
+    return;
+  }
+
   uint8_t frame[STCL_UART_BUF_MAX];
   uint32_t len = stclUartBuildFrame(frame, INST_STATUS, data, (uint16_t)i);
+  uartWrite(_DEF_UART2, frame, len);
+}
+
+static void stclUartSendReferenceCaptured(const stcl_reference_capture_status_t *capture)
+{
+  stcl_reference_t ref;
+  stclGetReference(&ref);
+
+  uint8_t data[16];
+  uint32_t i = 0U;
+  data[i++] = capture->reference_valid;
+  data[i++] = capture->last_save_ok;
+  memcpy(&data[i], &capture->samples_averaged, sizeof(capture->samples_averaged));
+  i += sizeof(capture->samples_averaged);
+  memcpy(&data[i], &ref, sizeof(ref));
+  i += sizeof(ref);
+  memcpy(&data[i], &capture->completion_seq, sizeof(capture->completion_seq));
+  i += sizeof(capture->completion_seq);
+
+  uint8_t frame[STCL_UART_BUF_MAX];
+  uint32_t len = stclUartBuildFrame(frame, INST_REFERENCE_CAPTURED, data, (uint16_t)i);
   uartWrite(_DEF_UART2, frame, len);
 }
 
@@ -336,6 +427,9 @@ static void stclUartSendScanData(const stcl_scan_result_t *r)
 bool stclUartOpen(uint32_t baud)
 {
   rx_state = STATE_HEADER;
+  stcl_reference_capture_status_t capture;
+  stclGetReferenceCaptureStatus(&capture);
+  g_last_capture_completion_seq = capture.completion_seq;
   return uartOpen(_DEF_UART2, baud);
 }
 
@@ -354,6 +448,14 @@ void stclUartTask(void)
       g_last_streamed_seq = r.scan_seq;
       stclUartSendScanData(&r);
     }
+  }
+
+  stcl_reference_capture_status_t capture;
+  stclGetReferenceCaptureStatus(&capture);
+  if (capture.completion_seq != g_last_capture_completion_seq)
+  {
+    g_last_capture_completion_seq = capture.completion_seq;
+    stclUartSendReferenceCaptured(&capture);
   }
 }
 

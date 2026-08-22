@@ -47,6 +47,12 @@ bool spiInit(void)
 bool spiBegin(uint8_t ch)
 {
   bool ret = false;
+
+  if (ch >= SPI_MAX_CH)
+  {
+    return false;
+  }
+
   spi_t *p_spi = &spi_tbl[ch];
 
   switch(ch)
@@ -58,7 +64,7 @@ bool spiBegin(uint8_t ch)
       //HAL_SPI_DeInit(p_spi->h_spi);
       //if (HAL_SPI_Init(p_spi->h_spi) == HAL_OK)
       //{
-      //  p_spi->is_open = true;
+        p_spi->is_open = true;
         ret = true;
       //}
       
@@ -70,6 +76,10 @@ bool spiBegin(uint8_t ch)
 
 bool spiIsBegin(uint8_t ch)
 {
+  if (ch >= SPI_MAX_CH)
+  {
+    return false;
+  }
   return spi_tbl[ch].is_open;
 }
 
@@ -179,11 +189,15 @@ uint16_t spiTransfer16(uint8_t ch, uint16_t data)
 
 bool spiTransfer(uint8_t ch, uint8_t *tx_buf, uint8_t *rx_buf, uint32_t length, uint32_t timeout)
 {
-  bool ret = true;
   HAL_StatusTypeDef status;
-  spi_t  *p_spi = &spi_tbl[ch];
 
-  //if (p_spi->is_open == false) return false;
+  if (ch >= SPI_MAX_CH || !spi_tbl[ch].is_open ||
+      (tx_buf == NULL && rx_buf == NULL) || length == 0U)
+  {
+    return false;
+  }
+
+  spi_t *p_spi = &spi_tbl[ch];
 
   if (rx_buf == NULL)
   {
@@ -198,12 +212,7 @@ bool spiTransfer(uint8_t ch, uint8_t *tx_buf, uint8_t *rx_buf, uint32_t length, 
     status =  HAL_SPI_TransmitReceive(p_spi->h_spi, tx_buf, rx_buf, length, timeout);
   }
 
-  if (status != HAL_OK)
-  {
-    return false;
-  }
-
-  return ret;
+  return status == HAL_OK;
 }
 
 bool spiTransferDMA(uint8_t ch, uint8_t *tx_buf, uint8_t *rx_buf, uint32_t length, uint32_t timeout)

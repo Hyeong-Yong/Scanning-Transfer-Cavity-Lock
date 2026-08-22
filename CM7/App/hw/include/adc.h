@@ -13,8 +13,9 @@
  * runs in hardware Double Buffer Mode across two ADC_SCAN_BUF_SIZE-sample
  * buffers. Each buffer contains 83,334 samples (41,667 packed DMA words), or
  * 10.00008 ms. DMA hardware atomically alternates which buffer it fills, so the
- * other one is always safe to read. The peak search / Lorentzian fit / PI
- * algorithm lives in stcl.c. */
+ * other one is safe to read until DMA switches back to it 10.00008 ms later.
+ * The DMA ISR only publishes the completed buffer index; adcTask() performs
+ * cache maintenance and the STCL algorithm from the main loop. */
 #define ADC_SCAN_BUF_SIZE    HW_STCL_SCAN_BUF_SIZE
 
 /* Current acquisition timing:
@@ -38,6 +39,7 @@
 
 bool adcInit(void);
 bool adcIsInit(void);
+void adcTask(void);
 
 #endif
 

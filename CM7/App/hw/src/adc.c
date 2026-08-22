@@ -25,9 +25,13 @@ extern DMA_HandleTypeDef hdma_adc1;
  *    into the two buffers.
  *
  * HAL's DBM callbacks identify the memory target whose transfer completed:
- * XferCpltCallback is M0 and XferM1CpltCallback is M1. Processing the opposite
- * target would read and invalidate the buffer that DMA is actively writing. */
+ * XferCpltCallback is M0 and XferM1CpltCallback is M1. The callbacks only
+ * publish that target index and return. adcTask() performs all cache work,
+ * peak processing, PI calculation and DAC output later in main-loop context. */
 #define ADC_DMA_WORDS   (ADC_SCAN_BUF_SIZE / 2)   /* one scan, in 32-bit CDR words */
+#define ADC_BUFFER_M0   0U
+#define ADC_BUFFER_M1   1U
+#define ADC_BUFFER_NONE 0xFFU
 
 __attribute__((section(".dma_buffer"), aligned(32)))
 static uint16_t adc_buf_0[ADC_SCAN_BUF_SIZE];
@@ -46,6 +50,16 @@ static volatile bool debug_capture_armed = false;
 static volatile bool debug_data_ready    = false;
 static uint16_t       debug_snapshot[ADC_DEBUG_SAMPLE_COUNT];
 static volatile uint32_t adc_overrun_count = 0;
+
+/* DMA ISR -> main-loop handoff. A completed DBM target is safe only while DMA
+ * fills the other target (10.00008 ms). If main has not claimed the previous
+ * target by the next callback, it is no longer safe and is replaced here. */
+static volatile uint8_t  adc_ready_buffer = ADC_BUFFER_NONE;
+static volatile uint8_t  adc_processing_buffer = ADC_BUFFER_NONE;
+static volatile uint32_t adc_pending_drop_count = 0;
+static volatile uint32_t adc_deadline_miss_count = 0;
+static uint32_t          adc_process_last_cycles = 0;
+static uint32_t          adc_process_max_cycles = 0;
 
 #ifdef _USE_HW_CLI
 static void cliADC(cli_args_t *args);
@@ -116,26 +130,53 @@ static void adcProcessBuffer(uint16_t *buf)
     debug_data_ready = true;
   }
 
-  stclOnScanComplete(buf, ADC_SCAN_BUF_SIZE);
+  stclProcessScan(buf, ADC_SCAN_BUF_SIZE);
+}
+
+/* Called only from DMA1_Stream1_IRQn. Keep this bounded and non-blocking. */
+static void adcPublishCompletedBuffer(uint8_t buffer_index)
+{
+  /* If DMA has just switched back to the buffer still being processed, the
+   * main-loop work exceeded its one-buffer (10 ms) deadline. */
+  if ((adc_processing_buffer != ADC_BUFFER_NONE) &&
+      (adc_processing_buffer != buffer_index))
+  {
+    adc_deadline_miss_count++;
+  }
+
+  /* Only the most recently completed target is safe. At this point an older
+   * unclaimed target is becoming active again, so discard its notification. */
+  if (adc_ready_buffer != ADC_BUFFER_NONE)
+  {
+    adc_pending_drop_count++;
+  }
+
+  __DMB();
+  adc_ready_buffer = buffer_index;
 }
 
 /* DMA memory target M0 (adc_buf_0) completed. */
 static void adcDmaM0Cplt(DMA_HandleTypeDef *hdma)
 {
   UNUSED(hdma);
-  adcProcessBuffer(adc_buf_0);
+  adcPublishCompletedBuffer(ADC_BUFFER_M0);
 }
 
 /* DMA memory target M1 (adc_buf_1) completed. */
 static void adcDmaM1Cplt(DMA_HandleTypeDef *hdma)
 {
   UNUSED(hdma);
-  adcProcessBuffer(adc_buf_1);
+  adcPublishCompletedBuffer(ADC_BUFFER_M1);
 }
 
 bool adcInit(void)
 {
   bool ret = true;
+
+  /* DWT gives cycle-accurate main-loop processing time for `adc status`. */
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CYCCNT = 0UL;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
   if (HAL_ADCEx_Calibration_Start(&hadc1, ADC_CALIB_OFFSET_LINEARITY, ADC_SINGLE_ENDED) != HAL_OK)
   {
@@ -190,6 +231,48 @@ bool adcIsInit(void)
   return is_init;
 }
 
+void adcTask(void)
+{
+  uint8_t buffer_index;
+  uint32_t primask;
+  uint32_t start_cycles;
+  uint32_t end_cycles;
+
+  /* Atomically claim the one completed target published by the DMA ISR. */
+  primask = __get_PRIMASK();
+  __disable_irq();
+  buffer_index = adc_ready_buffer;
+  if (buffer_index != ADC_BUFFER_NONE)
+  {
+    adc_ready_buffer = ADC_BUFFER_NONE;
+    adc_processing_buffer = buffer_index;
+  }
+  __set_PRIMASK(primask);
+
+  if (buffer_index == ADC_BUFFER_NONE)
+  {
+    return;
+  }
+
+  start_cycles = DWT->CYCCNT;
+  adcProcessBuffer((buffer_index == ADC_BUFFER_M0) ? adc_buf_0 : adc_buf_1);
+  end_cycles = DWT->CYCCNT;
+
+  /* Release the DBM target as soon as all reads are finished. Keeping the
+   * processing marker set while updating diagnostics could otherwise report a
+   * deadline miss in the few cycles between the algorithm and this store. */
+  primask = __get_PRIMASK();
+  __disable_irq();
+  adc_processing_buffer = ADC_BUFFER_NONE;
+  __set_PRIMASK(primask);
+
+  adc_process_last_cycles = end_cycles - start_cycles;
+  if (adc_process_last_cycles > adc_process_max_cycles)
+  {
+    adc_process_max_cycles = adc_process_last_cycles;
+  }
+}
+
 void HAL_ADC_ErrorCallback(ADC_HandleTypeDef *hadc)
 {
   if (((hadc == &hadc1) || (hadc == &hadc2)) &&
@@ -213,12 +296,14 @@ void cliADC(cli_args_t *args)
 
     while (cliKeepLoop())
     {
+      adcTask();
       debug_data_ready = false;
       debug_capture_armed = true;
 
       uint32_t pre_time = millis();
       while (!debug_data_ready && (millis() - pre_time < 100))
       {
+        adcTask();
       }
 
       if (debug_data_ready)
@@ -231,6 +316,7 @@ void cliADC(cli_args_t *args)
                     (unsigned long)(sample_time_ps / 1000ULL),
                     (unsigned long)(sample_time_ps % 1000ULL),
                     debug_snapshot[i]);
+          adcTask();
         }
       }
       else
@@ -239,7 +325,11 @@ void cliADC(cli_args_t *args)
         cliPrintf("ADC capture timeout -- is the scan trigger running?\n");
       }
 
-      delay(500);
+      pre_time = millis();
+      while ((millis() - pre_time < 500) && cliKeepLoop())
+      {
+        adcTask();
+      }
     }
   }
   else if (args->argc == 1 && args->isStr(0, "status") == true)
@@ -270,6 +360,12 @@ void cliADC(cli_args_t *args)
     cliPrintf("aggregate/time   : %lu Hz / 120.000 ns\n",
               (unsigned long)(pair_rate_hz * 2UL));
     cliPrintf("ADC overrun      : %lu\n", (unsigned long)adc_overrun_count);
+    cliPrintf("main drops/deadline: %lu / %lu\n",
+              (unsigned long)adc_pending_drop_count,
+              (unsigned long)adc_deadline_miss_count);
+    cliPrintf("main process us  : last=%lu max=%lu (budget=10000)\n",
+              (unsigned long)(adc_process_last_cycles / (SystemCoreClock / 1000000UL)),
+              (unsigned long)(adc_process_max_cycles / (SystemCoreClock / 1000000UL)));
     cliPrintf("ADC12 CCR        : 0x%08lX\n", (unsigned long)ADC12_COMMON->CCR);
   }
   else if (args->argc == 0)

@@ -10,28 +10,41 @@
 #include "dac.h"
 #include "dac8562.h"
 #include "compensation.h"
+#include "stcl_settings_storage.h"
+#include <math.h>
 
 // ---------------------------------------------------------------------------
 // Tunables (spec section 3.2)
 //
-// Real-time budget: stclOnScanComplete() runs entirely inside the ADC/DMA ISR
-// (ADC_IRQn), once per 10 ms scan (see adc.c). stclFindPeaks()/stclFitPeak()'s
-// worst case is a few thousand bounded int/float ops -- comfortably under
-// budget today, but re-check against the 10 ms window if STCL_STRIDE or
-// STCL_ROI_HALF_WIDTH are ever tightened enough to change that.
+// Real-time budget: stclProcessScan() runs from adcTask() in the main loop once
+// per 10 ms scan (see adc.c). It must finish before DMA switches back to the
+// completed ping-pong buffer. Re-check the deadline after lowering stride or
+// increasing the ROI width.
 // ---------------------------------------------------------------------------
-#define STCL_STRIDE               8      // about 0.96 us at 120 ns/sample
-#define STCL_ROI_HALF_WIDTH       833    // about 99.96 us at 120 ns/sample
-#define STCL_FIT_HALF_WIDTH       4      // 9-point fit, k = -4..+4
+#define STCL_DEFAULT_STRIDE               8U     // about 0.96 us at 120 ns/sample
+#define STCL_DEFAULT_ROI_HALF_WIDTH       833U   // about 99.96 us at 120 ns/sample
+#define STCL_DEFAULT_FIT_HALF_WIDTH       4U     // 9-point fit, k = -4..+4
+#define STCL_DEFAULT_THRESHOLD            500U
+#define STCL_REFERENCE_CAPTURE_SAMPLES    10U
+#define STCL_MAX_FIT_HALF_WIDTH           32U
+#define STCL_MAX_GAIN_MAGNITUDE           1000000.0f
 #define STCL_ANTI_WINDUP_LIMIT    5000.0f
 #define STCL_OUTPUT_LIMIT_MV      10000.0f
 #define STCL_DEFAULT_OFFSET_MV    0.0f
 #define STCL_PEAKS_PER_HALF       3
 #define STCL_RATIO_SANITY_LIMIT   10.0f   // reject near-zero-denominator ratio spikes
 
-static uint16_t g_threshold = 500;          // noise-floor threshold (LSB)
+static uint32_t g_stride = STCL_DEFAULT_STRIDE;
+static uint32_t g_roi_half_width = STCL_DEFAULT_ROI_HALF_WIDTH;
+static uint32_t g_fit_half_width = STCL_DEFAULT_FIT_HALF_WIDTH;
+static uint16_t g_threshold = STCL_DEFAULT_THRESHOLD;  // noise-floor threshold (LSB)
 static uint8_t  g_dac_mode  = STCL_DAC_MODE_EXTERNAL_8562;
 static volatile bool g_bump_lock_enable = false;
+static volatile bool g_reference_valid = false;  // read by the EXTI lock-switch ISR
+static bool g_settings_dirty = false;
+static bool g_settings_save_pending = false;
+static bool g_settings_loaded_from_flash = false;
+static bool g_last_save_ok = false;
 
 static stcl_pi_gains_t  g_gains = { .cavity_kp = 1.0f, .cavity_ki = 0.01f,
                                      .laser_kp = 1.0f,  .laser_ki = 0.01f };
@@ -44,6 +57,18 @@ static stcl_scan_result_t g_last_result = {0};
 static bool               g_result_ready = false;
 static uint32_t           g_scan_seq = 0;
 
+typedef struct
+{
+  volatile bool active;  // read by the EXTI lock-switch ISR
+  uint16_t samples_collected;
+  uint16_t samples_averaged;
+  float cavity_sum;
+  float laser_sum;
+  uint32_t completion_seq;
+} stcl_reference_capture_t;
+
+static stcl_reference_capture_t g_reference_capture = {0};
+
 #ifdef _USE_HW_CLI
 static void cliStcl(cli_args_t *args);
 #endif
@@ -53,6 +78,101 @@ static inline float stclClampF(float x, float lo, float hi)
   if (x < lo) return lo;
   if (x > hi) return hi;
   return x;
+}
+
+static bool stclGainsAreValid(const stcl_pi_gains_t *gains)
+{
+  if (gains == NULL)
+  {
+    return false;
+  }
+
+  return isfinite(gains->cavity_kp) && isfinite(gains->cavity_ki) &&
+         isfinite(gains->laser_kp) && isfinite(gains->laser_ki) &&
+         fabsf(gains->cavity_kp) <= STCL_MAX_GAIN_MAGNITUDE &&
+         fabsf(gains->cavity_ki) <= STCL_MAX_GAIN_MAGNITUDE &&
+         fabsf(gains->laser_kp) <= STCL_MAX_GAIN_MAGNITUDE &&
+         fabsf(gains->laser_ki) <= STCL_MAX_GAIN_MAGNITUDE;
+}
+
+static bool stclReferenceIsValid(const stcl_reference_t *ref)
+{
+  const float half = (float)(HW_STCL_SCAN_BUF_SIZE / 2U);
+
+  return ref != NULL && isfinite(ref->cavity_ref) && isfinite(ref->laser_ref) &&
+         ref->cavity_ref >= 0.0f && ref->cavity_ref < half &&
+         ref->laser_ref >= 0.0f && ref->laser_ref <= 1.0f;
+}
+
+static bool stclPeakSearchConfigIsValid(uint32_t stride, uint32_t roi_half_width,
+                                        uint32_t fit_half_width)
+{
+  const uint32_t half = HW_STCL_SCAN_BUF_SIZE / 2U;
+  const uint32_t max_roi = half / (2U * STCL_PEAKS_PER_HALF);
+
+  return stride >= 1U && stride <= half &&
+         fit_half_width >= 1U && fit_half_width <= STCL_MAX_FIT_HALF_WIDTH &&
+         roi_half_width > fit_half_width && roi_half_width <= max_roi;
+}
+
+static bool stclSettingsAreValid(const stcl_settings_t *settings)
+{
+  if (settings == NULL ||
+      !stclPeakSearchConfigIsValid(settings->stride, settings->roi_half_width,
+                                   settings->fit_half_width) ||
+      settings->threshold == 0U || settings->threshold > 4095U ||
+      settings->dac_mode > STCL_DAC_MODE_EXTERNAL_8562 ||
+      settings->reference_valid > 1U ||
+      !stclGainsAreValid(&settings->gains))
+  {
+    return false;
+  }
+
+  return settings->reference_valid == 0U ||
+         stclReferenceIsValid(&settings->reference);
+}
+
+static void stclBuildSettings(stcl_settings_t *settings)
+{
+  settings->stride = g_stride;
+  settings->roi_half_width = g_roi_half_width;
+  settings->fit_half_width = g_fit_half_width;
+  settings->threshold = g_threshold;
+  settings->dac_mode = g_dac_mode;
+  settings->reference_valid = g_reference_valid ? 1U : 0U;
+  settings->gains = g_gains;
+  settings->reference = g_reference;
+}
+
+static void stclApplySettings(const stcl_settings_t *settings)
+{
+  g_stride = settings->stride;
+  g_roi_half_width = settings->roi_half_width;
+  g_fit_half_width = settings->fit_half_width;
+  g_threshold = settings->threshold;
+  g_dac_mode = settings->dac_mode;
+  g_reference_valid = settings->reference_valid != 0U;
+  g_gains = settings->gains;
+  g_reference = settings->reference;
+}
+
+static void stclApplyDefaultSettings(void)
+{
+  g_stride = STCL_DEFAULT_STRIDE;
+  g_roi_half_width = STCL_DEFAULT_ROI_HALF_WIDTH;
+  g_fit_half_width = STCL_DEFAULT_FIT_HALF_WIDTH;
+  g_threshold = STCL_DEFAULT_THRESHOLD;
+  g_dac_mode = STCL_DAC_MODE_EXTERNAL_8562;
+  g_gains = (stcl_pi_gains_t){ .cavity_kp = 1.0f, .cavity_ki = 0.01f,
+                                .laser_kp = 1.0f,  .laser_ki = 0.01f };
+  g_reference = (stcl_reference_t){0};
+  g_reference_valid = false;
+}
+
+static void stclMarkSettingsDirty(void)
+{
+  g_settings_dirty = true;
+  g_settings_save_pending = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -69,15 +189,15 @@ static int stclFindPeaks(const uint16_t *buf, int start, int end, int *idx_out)
   {
     while (cursor < end && buf[cursor] < g_threshold)
     {
-      cursor += STCL_STRIDE;
+      cursor += (int)g_stride;
     }
     if (cursor >= end)
     {
       break;
     }
 
-    int roi_lo = cursor - STCL_ROI_HALF_WIDTH;
-    int roi_hi = cursor + STCL_ROI_HALF_WIDTH;
+    int roi_lo = cursor - (int)g_roi_half_width;
+    int roi_hi = cursor + (int)g_roi_half_width;
     if (roi_lo < start) roi_lo = start;
     if (roi_hi > end)   roi_hi = end;
 
@@ -94,6 +214,12 @@ static int stclFindPeaks(const uint16_t *buf, int start, int end, int *idx_out)
 
     idx_out[found++] = max_idx;
     cursor = roi_hi;
+    /* A broad peak may still be above threshold at the far edge of the ROI.
+     * Skip its tail so the same physical peak is not reported twice. */
+    while (cursor < end && buf[cursor] >= g_threshold)
+    {
+      cursor += (int)g_stride;
+    }
   }
 
   return found;
@@ -106,17 +232,19 @@ static int stclFindPeaks(const uint16_t *buf, int start, int end, int *idx_out)
 // ---------------------------------------------------------------------------
 static float stclFitPeak(const uint16_t *buf, int lo, int hi, int idx)
 {
-  if (idx < lo + STCL_FIT_HALF_WIDTH)
+  int fit_half_width = (int)g_fit_half_width;
+
+  if (idx < lo + fit_half_width)
   {
-    idx = lo + STCL_FIT_HALF_WIDTH;
+    idx = lo + fit_half_width;
   }
-  if (idx > hi - 1 - STCL_FIT_HALF_WIDTH)
+  if (idx > hi - 1 - fit_half_width)
   {
-    idx = hi - 1 - STCL_FIT_HALF_WIDTH;
+    idx = hi - 1 - fit_half_width;
   }
 
   float sum_z = 0.0f, sum_kz = 0.0f, sum_k2z = 0.0f;
-  for (int k = -STCL_FIT_HALF_WIDTH; k <= STCL_FIT_HALF_WIDTH; k++)
+  for (int k = -fit_half_width; k <= fit_half_width; k++)
   {
     float y = (float)buf[idx + k];
     if (y < 1.0f)
@@ -130,14 +258,22 @@ static float stclFitPeak(const uint16_t *buf, int lo, int hi, int idx)
     sum_k2z += (float)(k * k) * z;
   }
 
-  float c1 = sum_kz / 60.0f;
-  float c2 = (9.0f * sum_k2z - 60.0f * sum_z) / 2772.0f;
+  /* Symmetric least-squares quadratic for any configured half-width h.
+   * h=4 reduces exactly to the former constants N=9, S2=60, denominator=2772. */
+  float h = (float)fit_half_width;
+  float n = 2.0f * h + 1.0f;
+  float s2 = h * (h + 1.0f) * (2.0f * h + 1.0f) / 3.0f;
+  float s4 = h * (h + 1.0f) * (2.0f * h + 1.0f) *
+             (3.0f * h * h + 3.0f * h - 1.0f) / 15.0f;
+  float denominator = n * s4 - s2 * s2;
+  float c1 = sum_kz / s2;
+  float c2 = (n * sum_k2z - s2 * sum_z) / denominator;
 
   float delta = 0.0f;
-  if (c2 != 0.0f)
+  if (isfinite(c2) && c2 > 1.0e-20f)
   {
     delta = -c1 / (2.0f * c2);
-    delta = stclClampF(delta, -(float)STCL_FIT_HALF_WIDTH, (float)STCL_FIT_HALF_WIDTH);
+    delta = stclClampF(delta, -h, h);
   }
 
   return (float)idx + delta;
@@ -160,11 +296,27 @@ static void stclDacWrite(uint8_t ch, int32_t millivolt)
   }
 }
 
+static void stclDacWriteAllSafe(void)
+{
+  /* Both output backends can be wired on the board. Clear both whenever the
+   * selected backend changes or feedback is explicitly stopped, otherwise the
+   * now-inactive DAC can remain parked at its previous actuator voltage. */
+  dacWriteVoltage_A((int32_t)STCL_DEFAULT_OFFSET_MV);
+  dacWriteVoltage_B((int32_t)STCL_DEFAULT_OFFSET_MV);
+  dac8562_writeVoltage_A((int32_t)STCL_DEFAULT_OFFSET_MV);
+  dac8562_writeVoltage_B((int32_t)STCL_DEFAULT_OFFSET_MV);
+}
+
 // ---------------------------------------------------------------------------
 // 3.4 Ratio / drift compensation + position-form PI feedback with anti-windup.
 // ---------------------------------------------------------------------------
-void stclOnScanComplete(const uint16_t *buf, uint32_t len)
+void stclProcessScan(const uint16_t *buf, uint32_t len)
 {
+  if (buf == NULL || len != HW_STCL_SCAN_BUF_SIZE || (len & 1U) != 0U)
+  {
+    return;
+  }
+
   uint32_t half = len / 2;
 
   int up_idx[STCL_PEAKS_PER_HALF];
@@ -205,12 +357,13 @@ void stclOnScanComplete(const uint16_t *buf, uint32_t len)
 
     if (r.t_m1_dn != r.t_m2_dn)
     {
-      r.r_dn = stclClampF((r.t_s_dn - r.t_m2_dn) / (r.t_m1_dn - r.t_m2_dn),
+      /* Mirror the down scan into the same M1->M2 coordinate used by r_up.
+       * The old M2->M1 numerator produced r_dn=1-r_up and forced their
+       * average toward 0.5, hiding real slave-laser motion. */
+      r.r_dn = stclClampF((r.t_m1_dn - r.t_s_dn) / (r.t_m1_dn - r.t_m2_dn),
                            -STCL_RATIO_SANITY_LIMIT, STCL_RATIO_SANITY_LIMIT);
     }
   }
-
-  bool have_any = have_up || have_dn;
 
   if (have_up && have_dn)
   {
@@ -225,17 +378,60 @@ void stclOnScanComplete(const uint16_t *buf, uint32_t len)
     r.r_final = r.r_dn;
   }
 
-  // Cavity absolute-position reference signal: average of the up- and down-scan
-  // M1 crossings when both are available (spec doesn't define this for a
-  // triangle-wave scan; using the same up/down averaging spirit as R_final).
+  /* Convert the down-scan M1 time to the equivalent up-scan coordinate before
+   * averaging. For a symmetric triangle, t_m1_dn ~= len-t_m1_up; averaging the
+   * two raw absolute indices would therefore stay near len/2 and cancel the
+   * cavity motion that the PI loop is supposed to observe. */
   float cavity_pos = g_reference.cavity_ref;
-  if (have_up && have_dn)      cavity_pos = (r.t_m1_up + r.t_m1_dn) * 0.5f;
+  if (have_up && have_dn)      cavity_pos = (r.t_m1_up + ((float)len - r.t_m1_dn)) * 0.5f;
   else if (have_up)            cavity_pos = r.t_m1_up;
-  else if (have_dn)            cavity_pos = r.t_m1_dn;
+  else if (have_dn)            cavity_pos = (float)len - r.t_m1_dn;
+  r.cavity_pos = cavity_pos;
+
+  /* Reference capture is deliberately accepted only from complete scans. A
+   * missing half-cycle must not bias either average. Lock is required to be
+   * off when capture starts, so changing the reference cannot kick an active
+   * controller. */
+  if (g_reference_capture.active && have_up && have_dn &&
+      isfinite(cavity_pos) && isfinite(r.r_final) &&
+      cavity_pos >= 0.0f && cavity_pos < (float)half &&
+      r.r_final >= 0.0f && r.r_final <= 1.0f)
+  {
+    g_reference_capture.cavity_sum += cavity_pos;
+    g_reference_capture.laser_sum += r.r_final;
+    g_reference_capture.samples_collected++;
+
+    if (g_reference_capture.samples_collected >= STCL_REFERENCE_CAPTURE_SAMPLES)
+    {
+      stcl_reference_t captured = {
+        .cavity_ref = g_reference_capture.cavity_sum /
+                      (float)g_reference_capture.samples_collected,
+        .laser_ref = g_reference_capture.laser_sum /
+                     (float)g_reference_capture.samples_collected,
+      };
+
+      g_reference_capture.samples_averaged = g_reference_capture.samples_collected;
+      g_reference_capture.active = false;
+      g_reference_capture.completion_seq++;
+
+      if (stclReferenceIsValid(&captured))
+      {
+        g_reference = captured;
+        g_reference_valid = true;
+        g_cavity_integral = 0.0f;
+        g_laser_integral = 0.0f;
+        stclMarkSettingsDirty();
+      }
+    }
+  }
 
   // Sample the lock flag once: it can be toggled asynchronously by the EXTI ISR
   // (physical switch), and reading it twice could see two different values.
-  bool lock_enable = g_bump_lock_enable;
+  bool lock_enable = g_bump_lock_enable && g_reference_valid;
+  if (g_bump_lock_enable && !g_reference_valid)
+  {
+    g_bump_lock_enable = false;
+  }
   r.lock_enable = lock_enable ? 1 : 0;
 
   if (!lock_enable)
@@ -248,7 +444,7 @@ void stclOnScanComplete(const uint16_t *buf, uint32_t len)
     stclDacWrite(STCL_CH_CAVITY, (int32_t)r.cavity_out_mv);
     stclDacWrite(STCL_CH_LASER,  (int32_t)r.laser_out_mv);
   }
-  else if (have_any)
+  else if (have_up && have_dn)
   {
     float cavity_error = g_reference.cavity_ref - cavity_pos;
     g_cavity_integral = stclClampF(g_cavity_integral + cavity_error,
@@ -277,8 +473,10 @@ void stclOnScanComplete(const uint16_t *buf, uint32_t len)
   }
   else
   {
-    // No peaks found this scan (e.g. cavity not yet tracking) -- hold last output,
-    // don't touch the integral so a transient dropout doesn't reset the loop.
+    /* A feedback update requires all six peaks. Using a single scan direction
+     * after the other half drops out would abruptly change the measurement
+     * noise and drift cancellation. Hold output and integral through a
+     * transient incomplete scan instead. */
     r.cavity_out_mv = g_last_result.cavity_out_mv;
     r.laser_out_mv  = g_last_result.laser_out_mv;
   }
@@ -295,7 +493,14 @@ void HAL_GPIO_EXTI_Callback(uint16_t gpio_pin)
 {
   if (gpio_pin == Lock_Switch_Pin)
   {
-    g_bump_lock_enable = !g_bump_lock_enable;
+    if (g_bump_lock_enable)
+    {
+      g_bump_lock_enable = false;
+    }
+    else if (g_reference_valid && !g_reference_capture.active)
+    {
+      g_bump_lock_enable = true;
+    }
   }
 }
 
@@ -304,6 +509,19 @@ void HAL_GPIO_EXTI_Callback(uint16_t gpio_pin)
 // ---------------------------------------------------------------------------
 bool stclInit(void)
 {
+  stclApplyDefaultSettings();
+  g_bump_lock_enable = false;
+  g_cavity_integral = 0.0f;
+  g_laser_integral = 0.0f;
+
+  stcl_settings_t stored;
+  if (stclSettingsStorageLoad(&stored) && stclSettingsAreValid(&stored))
+  {
+    stclApplySettings(&stored);
+    g_settings_loaded_from_flash = true;
+    g_last_save_ok = true;
+  }
+
   compInit();
 
 #ifdef _USE_HW_CLI
@@ -312,16 +530,34 @@ bool stclInit(void)
   return true;
 }
 
-void stclStart(void)
+void stclTask(void)
 {
-  // Acquisition itself is fully hardware/interrupt driven (TIM2 -> ADC1 -> DMA1
-  // circular over a ping-pong buffer -> HAL_ADC_ConvHalfCpltCallback()/
-  // HAL_ADC_ConvCpltCallback() -> stclOnScanComplete()); nothing to poll here.
+  /* Sector erase/program can stall execution long enough to lose ADC buffers.
+   * Defer it to main-loop context and only write while the feedback loop and
+   * reference capture are both stopped. */
+  if (g_settings_save_pending && !g_bump_lock_enable && !g_reference_capture.active)
+  {
+    g_settings_save_pending = false;
+    stclDacWriteAllSafe();
+    stclSaveSettings();
+  }
 }
 
-void stclSetLockEnable(bool enable)
+bool stclSetLockEnable(bool enable)
 {
+  if (enable && (!g_reference_valid || g_reference_capture.active))
+  {
+    return false;
+  }
+
   g_bump_lock_enable = enable;
+  if (!enable)
+  {
+    g_cavity_integral = 0.0f;
+    g_laser_integral = 0.0f;
+    stclDacWriteAllSafe();
+  }
+  return true;
 }
 
 bool stclGetLockEnable(void)
@@ -329,36 +565,114 @@ bool stclGetLockEnable(void)
   return g_bump_lock_enable;
 }
 
-void stclSetPiGains(const stcl_pi_gains_t *gains)
+bool stclSetPiGains(const stcl_pi_gains_t *gains)
 {
-  // Multi-word write vs. the single-word ADC-ISR reads in stclOnScanComplete():
-  // guard against the ISR observing a torn (half-old, half-new) struct.
-  __disable_irq();
+  if (g_reference_capture.active || !stclGainsAreValid(gains))
+  {
+    return false;
+  }
+
   g_gains = *gains;
-  __enable_irq();
+  stclMarkSettingsDirty();
+  return true;
 }
 
 void stclGetPiGains(stcl_pi_gains_t *gains)
 {
-  *gains = g_gains;
+  if (gains != NULL)
+  {
+    *gains = g_gains;
+  }
 }
 
-void stclSetReference(const stcl_reference_t *ref)
+bool stclSetReference(const stcl_reference_t *ref)
 {
-  // Same rationale as stclSetPiGains(): keep the ISR's read atomic.
-  __disable_irq();
+  if (!stclReferenceIsValid(ref) || g_bump_lock_enable ||
+      g_reference_capture.active)
+  {
+    return false;
+  }
+
   g_reference = *ref;
-  __enable_irq();
+  g_reference_valid = true;
+  g_cavity_integral = 0.0f;
+  g_laser_integral = 0.0f;
+  stclMarkSettingsDirty();
+  return true;
 }
 
 void stclGetReference(stcl_reference_t *ref)
 {
-  *ref = g_reference;
+  if (ref != NULL)
+  {
+    *ref = g_reference;
+  }
 }
 
-void stclSetDacMode(uint8_t mode)
+bool stclIsReferenceValid(void)
 {
+  return g_reference_valid;
+}
+
+bool stclStartReferenceCapture(void)
+{
+  if (g_bump_lock_enable || g_reference_capture.active)
+  {
+    return false;
+  }
+
+  g_reference_capture.active = true;
+  g_reference_capture.samples_collected = 0U;
+  g_reference_capture.samples_averaged = 0U;
+  g_reference_capture.cavity_sum = 0.0f;
+  g_reference_capture.laser_sum = 0.0f;
+  g_cavity_integral = 0.0f;
+  g_laser_integral = 0.0f;
+  stclDacWriteAllSafe();
+  return true;
+}
+
+void stclCancelReferenceCapture(void)
+{
+  g_reference_capture.active = false;
+  g_reference_capture.samples_collected = 0U;
+  g_reference_capture.samples_averaged = 0U;
+  g_reference_capture.cavity_sum = 0.0f;
+  g_reference_capture.laser_sum = 0.0f;
+}
+
+void stclGetReferenceCaptureStatus(stcl_reference_capture_status_t *status)
+{
+  if (status == NULL)
+  {
+    return;
+  }
+
+  *status = (stcl_reference_capture_status_t){
+    .active = g_reference_capture.active ? 1U : 0U,
+    .reference_valid = g_reference_valid ? 1U : 0U,
+    .settings_dirty = g_settings_dirty ? 1U : 0U,
+    .loaded_from_flash = g_settings_loaded_from_flash ? 1U : 0U,
+    .last_save_ok = g_last_save_ok ? 1U : 0U,
+    .samples_collected = g_reference_capture.samples_collected,
+    .target_samples = STCL_REFERENCE_CAPTURE_SAMPLES,
+    .samples_averaged = g_reference_capture.samples_averaged,
+    .completion_seq = g_reference_capture.completion_seq,
+  };
+}
+
+bool stclSetDacMode(uint8_t mode)
+{
+  if (g_bump_lock_enable || g_reference_capture.active ||
+      mode > STCL_DAC_MODE_EXTERNAL_8562)
+  {
+    return false;
+  }
+
+  stclDacWriteAllSafe();
   g_dac_mode = mode;
+  stclMarkSettingsDirty();
+  return true;
 }
 
 uint8_t stclGetDacMode(void)
@@ -366,9 +680,16 @@ uint8_t stclGetDacMode(void)
   return g_dac_mode;
 }
 
-void stclSetThreshold(uint16_t threshold)
+bool stclSetThreshold(uint16_t threshold)
 {
+  if (g_reference_capture.active || threshold == 0U || threshold > 4095U)
+  {
+    return false;
+  }
+
   g_threshold = threshold;
+  stclMarkSettingsDirty();
+  return true;
 }
 
 uint16_t stclGetThreshold(void)
@@ -376,16 +697,106 @@ uint16_t stclGetThreshold(void)
   return g_threshold;
 }
 
-bool stclGetLastResult(stcl_scan_result_t *out)
+bool stclSetPeakSearchConfig(uint32_t stride, uint32_t roi_half_width,
+                             uint32_t fit_half_width)
 {
-  if (!g_result_ready)
+  if (g_reference_capture.active ||
+      !stclPeakSearchConfigIsValid(stride, roi_half_width, fit_half_width))
   {
     return false;
   }
 
-  __disable_irq();
+  g_stride = stride;
+  g_roi_half_width = roi_half_width;
+  g_fit_half_width = fit_half_width;
+  stclMarkSettingsDirty();
+  return true;
+}
+
+void stclGetPeakSearchConfig(uint32_t *stride, uint32_t *roi_half_width,
+                             uint32_t *fit_half_width)
+{
+  if (stride != NULL) *stride = g_stride;
+  if (roi_half_width != NULL) *roi_half_width = g_roi_half_width;
+  if (fit_half_width != NULL) *fit_half_width = g_fit_half_width;
+}
+
+bool stclSaveSettings(void)
+{
+  if (g_bump_lock_enable || g_reference_capture.active)
+  {
+    return false;
+  }
+
+  stcl_settings_t settings;
+  stclBuildSettings(&settings);
+  if (!stclSettingsAreValid(&settings))
+  {
+    g_last_save_ok = false;
+    return false;
+  }
+
+  g_last_save_ok = stclSettingsStorageSave(&settings);
+  if (g_last_save_ok)
+  {
+    g_settings_dirty = false;
+    g_settings_loaded_from_flash = true;
+  }
+  return g_last_save_ok;
+}
+
+bool stclReloadSettings(void)
+{
+  if (g_bump_lock_enable || g_reference_capture.active)
+  {
+    return false;
+  }
+
+  stcl_settings_t stored;
+  if (!stclSettingsStorageLoad(&stored) || !stclSettingsAreValid(&stored))
+  {
+    return false;
+  }
+
+  stclDacWriteAllSafe();
+  stclApplySettings(&stored);
+  g_cavity_integral = 0.0f;
+  g_laser_integral = 0.0f;
+  g_settings_dirty = false;
+  g_settings_save_pending = false;
+  g_settings_loaded_from_flash = true;
+  g_last_save_ok = true;
+  return true;
+}
+
+bool stclRestoreDefaultSettings(void)
+{
+  if (g_bump_lock_enable || g_reference_capture.active)
+  {
+    return false;
+  }
+
+  stclDacWriteAllSafe();
+  stclApplyDefaultSettings();
+  g_cavity_integral = 0.0f;
+  g_laser_integral = 0.0f;
+  stclMarkSettingsDirty();
+  return true;
+}
+
+bool stclIsSettingsDirty(void)
+{
+  return g_settings_dirty;
+}
+
+bool stclGetLastResult(stcl_scan_result_t *out)
+{
+  if (out == NULL || !g_result_ready)
+  {
+    return false;
+  }
+
   *out = g_last_result;
-  __enable_irq();
 
   return true;
 }
@@ -394,21 +805,40 @@ bool stclGetLastResult(stcl_scan_result_t *out)
 void cliStcl(cli_args_t *args)
 {
   bool ret = true;
+  bool show_help = false;
 
   if (args->argc == 1 && args->isStr(0, "status") == true)
   {
     stcl_scan_result_t r;
     bool has_result = stclGetLastResult(&r);
+    stcl_reference_capture_status_t capture;
+    stclGetReferenceCaptureStatus(&capture);
 
-    cliPrintf("lock    : %s\n", g_bump_lock_enable ? "ON" : "OFF");
-    cliPrintf("dacmode : %s\n", g_dac_mode == STCL_DAC_MODE_INTERNAL ? "internal" : "external");
+    cliPrintf("lock    : %s (reference %s)\n",
+              g_bump_lock_enable ? "ON" : "OFF",
+              g_reference_valid ? "valid" : "INVALID");
+    cliPrintf("dacmode : %s\n",
+              g_dac_mode == STCL_DAC_MODE_INTERNAL ? "internal" : "external");
+    cliPrintf("search  : stride=%lu roi_half=%lu fit_half=%lu threshold=%u\n",
+              (unsigned long)g_stride, (unsigned long)g_roi_half_width,
+              (unsigned long)g_fit_half_width, g_threshold);
     cliPrintf("gains   : cavity(Kp=%.4f Ki=%.4f) laser(Kp=%.4f Ki=%.4f)\n",
                g_gains.cavity_kp, g_gains.cavity_ki, g_gains.laser_kp, g_gains.laser_ki);
-    cliPrintf("ref     : cavity=%.4f laser=%.4f\n", g_reference.cavity_ref, g_reference.laser_ref);
+    cliPrintf("ref     : cavity=%.4f laser=%.6f capture=%u/%u%s\n",
+              g_reference.cavity_ref, g_reference.laser_ref,
+              capture.samples_collected, capture.target_samples,
+              capture.active ? " ACTIVE" : "");
+    cliPrintf("storage : loaded=%s dirty=%s last_save=%s\n",
+              capture.loaded_from_flash ? "yes" : "no/defaults",
+              capture.settings_dirty ? "yes" : "no",
+              capture.last_save_ok ? "OK" : "not-saved/FAIL");
     if (has_result)
     {
-      cliPrintf("scan #%u : R_up=%.4f R_dn=%.4f R_final=%.4f cavity_out=%.1fmV laser_out=%.1fmV peaks=0x%02X\n",
-                 (unsigned)r.scan_seq, r.r_up, r.r_dn, r.r_final, r.cavity_out_mv, r.laser_out_mv, r.peaks_valid);
+      cliPrintf("scan #%u : cavity=%.3f R_up=%.6f R_dn=%.6f R_final=%.6f peaks=0x%02X\n",
+                (unsigned)r.scan_seq, r.cavity_pos, r.r_up, r.r_dn,
+                r.r_final, r.peaks_valid);
+      cliPrintf("output  : cavity=%.1fmV laser=%.1fmV\n",
+                r.cavity_out_mv, r.laser_out_mv);
     }
     else
     {
@@ -417,15 +847,29 @@ void cliStcl(cli_args_t *args)
   }
   else if (args->argc == 2 && args->isStr(0, "lock") == true)
   {
-    if (args->isStr(1, "on") == true)       stclSetLockEnable(true);
-    else if (args->isStr(1, "off") == true) stclSetLockEnable(false);
-    else ret = false;
+    if (args->isStr(1, "on") == true)
+    {
+      if (!stclSetLockEnable(true))
+      {
+        cliPrintf("lock rejected: capture must be idle and reference must be valid\n");
+      }
+    }
+    else if (args->isStr(1, "off") == true)
+    {
+      stclSetLockEnable(false);
+    }
+    else show_help = true;
   }
-  else if (args->argc == 2 && args->isStr(0, "dacmode") == true)
+  else if (args->argc == 2 &&
+           (args->isStr(0, "dacmode") == true || args->isStr(0, "DACmode") == true))
   {
-    if (args->isStr(1, "internal") == true)      stclSetDacMode(STCL_DAC_MODE_INTERNAL);
-    else if (args->isStr(1, "external") == true) stclSetDacMode(STCL_DAC_MODE_EXTERNAL_8562);
-    else ret = false;
+    if (args->isStr(1, "internal") == true)      ret = stclSetDacMode(STCL_DAC_MODE_INTERNAL);
+    else if (args->isStr(1, "external") == true) ret = stclSetDacMode(STCL_DAC_MODE_EXTERNAL_8562);
+    else show_help = true;
+    if (!ret)
+    {
+      cliPrintf("dacmode rejected: lock and reference capture must be OFF\n");
+    }
   }
   else if (args->argc == 1 && args->isStr(0, "gains") == true)
   {
@@ -439,21 +883,82 @@ void cliStcl(cli_args_t *args)
     gains.cavity_ki = args->getFloat(2);
     gains.laser_kp  = args->getFloat(3);
     gains.laser_ki  = args->getFloat(4);
-    stclSetPiGains(&gains);
-    cliPrintf("gains set : cavity(Kp=%.4f Ki=%.4f) laser(Kp=%.4f Ki=%.4f)\n",
-               gains.cavity_kp, gains.cavity_ki, gains.laser_kp, gains.laser_ki);
+    ret = stclSetPiGains(&gains);
+    if (ret)
+    {
+      cliPrintf("gains set; flash save pending\n");
+    }
+    else
+    {
+      cliPrintf("gains rejected: invalid/non-finite value or reference capture active\n");
+    }
   }
   else if (args->argc == 1 && args->isStr(0, "ref") == true)
   {
-    cliPrintf("ref : cavity=%.4f laser=%.4f\n", g_reference.cavity_ref, g_reference.laser_ref);
+    stcl_reference_capture_status_t capture;
+    stclGetReferenceCaptureStatus(&capture);
+    cliPrintf("ref : cavity=%.4f laser=%.6f valid=%s capture=%u/%u%s\n",
+              g_reference.cavity_ref, g_reference.laser_ref,
+              g_reference_valid ? "yes" : "no",
+              capture.samples_collected, capture.target_samples,
+              capture.active ? " ACTIVE" : "");
+  }
+  else if (args->argc == 2 && args->isStr(0, "ref") == true &&
+           args->isStr(1, "capture") == true)
+  {
+    ret = stclStartReferenceCapture();
+    if (ret)
+    {
+      cliPrintf("reference capture started: averaging 10 complete scans; lock remains OFF\n");
+    }
+    else
+    {
+      cliPrintf("reference capture rejected: turn lock OFF or cancel the active capture\n");
+    }
+  }
+  else if (args->argc == 2 && args->isStr(0, "ref") == true &&
+           args->isStr(1, "cancel") == true)
+  {
+    stclCancelReferenceCapture();
+    cliPrintf("reference capture cancelled\n");
   }
   else if (args->argc == 3 && args->isStr(0, "ref") == true)
   {
     stcl_reference_t ref;
     ref.cavity_ref = args->getFloat(1);
     ref.laser_ref  = args->getFloat(2);
-    stclSetReference(&ref);
-    cliPrintf("ref set : cavity=%.4f laser=%.4f\n", ref.cavity_ref, ref.laser_ref);
+    ret = stclSetReference(&ref);
+    if (ret)
+    {
+      cliPrintf("ref set : cavity=%.4f laser=%.6f; flash save pending\n",
+                ref.cavity_ref, ref.laser_ref);
+    }
+    else
+    {
+      cliPrintf("ref rejected: require lock/capture OFF, cavity in first half, laser ratio 0..1\n");
+    }
+  }
+  else if (args->argc == 1 && args->isStr(0, "search") == true)
+  {
+    cliPrintf("search : stride=%lu roi_half=%lu fit_half=%lu\n",
+              (unsigned long)g_stride, (unsigned long)g_roi_half_width,
+              (unsigned long)g_fit_half_width);
+  }
+  else if (args->argc == 4 && args->isStr(0, "search") == true)
+  {
+    uint32_t stride = (uint32_t)args->getData(1);
+    uint32_t roi = (uint32_t)args->getData(2);
+    uint32_t fit = (uint32_t)args->getData(3);
+    ret = stclSetPeakSearchConfig(stride, roi, fit);
+    if (ret)
+    {
+      cliPrintf("search set : stride=%lu roi_half=%lu fit_half=%lu; flash save pending\n",
+                (unsigned long)stride, (unsigned long)roi, (unsigned long)fit);
+    }
+    else
+    {
+      cliPrintf("search rejected: check ranges or cancel reference capture\n");
+    }
   }
   else if (args->argc == 1 && args->isStr(0, "threshold") == true)
   {
@@ -462,25 +967,60 @@ void cliStcl(cli_args_t *args)
   else if (args->argc == 2 && args->isStr(0, "threshold") == true)
   {
     uint16_t threshold = (uint16_t)args->getData(1);
-    stclSetThreshold(threshold);
-    cliPrintf("threshold set : %u\n", threshold);
+    ret = stclSetThreshold(threshold);
+    if (ret)
+    {
+      cliPrintf("threshold set : %u; flash save pending\n", threshold);
+    }
+    else
+    {
+      cliPrintf("threshold rejected: valid range is 1..4095 and capture must be idle\n");
+    }
+  }
+  else if (args->argc == 2 && args->isStr(0, "config") == true)
+  {
+    if (args->isStr(1, "save") == true)
+    {
+      ret = stclSaveSettings();
+      cliPrintf("config save : %s\n", ret ? "OK" : "FAIL (lock/capture active or flash error)");
+    }
+    else if (args->isStr(1, "load") == true)
+    {
+      ret = stclReloadSettings();
+      cliPrintf("config load : %s\n", ret ? "OK" : "FAIL (lock/capture active or invalid flash)");
+    }
+    else if (args->isStr(1, "defaults") == true)
+    {
+      ret = stclRestoreDefaultSettings();
+      cliPrintf("config defaults : %s%s\n", ret ? "OK" : "FAIL",
+                ret ? "; reference invalidated, flash save pending" : "");
+    }
+    else
+    {
+      show_help = true;
+    }
   }
   else
   {
-    ret = false;
+    show_help = true;
   }
 
-  if (ret == false)
+  if (show_help)
   {
     cliPrintf("stcl status\n");
     cliPrintf("stcl lock on|off\n");
-    cliPrintf("stcl dacmode internal|external\n");
+    cliPrintf("stcl DACmode internal|external\n");
     cliPrintf("stcl gains                                     - show PI gains\n");
     cliPrintf("stcl gains <cavity_kp> <cavity_ki> <laser_kp> <laser_ki> - set PI gains\n");
     cliPrintf("stcl ref                                        - show references\n");
+    cliPrintf("stcl ref capture                                - average 10 valid scans and save\n");
+    cliPrintf("stcl ref cancel                                 - cancel capture\n");
     cliPrintf("stcl ref <cavity_ref> <laser_ref>               - set references\n");
+    cliPrintf("stcl search                                     - show stride/ROI/fit widths\n");
+    cliPrintf("stcl search <stride> <roi_half> <fit_half>      - set and save search config\n");
     cliPrintf("stcl threshold                                  - show peak threshold\n");
     cliPrintf("stcl threshold <value>                          - set peak threshold\n");
+    cliPrintf("stcl config save|load|defaults\n");
   }
 }
 #endif

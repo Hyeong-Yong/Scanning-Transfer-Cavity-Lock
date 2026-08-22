@@ -1,589 +1,852 @@
-<title>STCL 가이드</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
-<style>
-  :root {
-    --bg: #F6F4EF;
-    --surface: #FFFFFF;
-    --surface-2: #EFEAE0;
-    --border: #E0D8C8;
-    --text: #211C15;
-    --text-dim: #6E6455;
-    --text-faint: #9A8F7B;
-    --accent: #C4622A;          /* laser/trace amber */
-    --accent-soft: #F7E6D8;
-    --accent-ink: #7A3813;
-    --teal: #2B6E6B;            /* cavity/slave-laser teal */
-    --teal-soft: #DDEEEC;
-    --same: #3F7D52;
-    --same-soft: #E3F1E6;
-    --diff: #7A5FB0;
-    --diff-soft: #ECE7F7;
-    --code-bg: #201A12;
-    --code-text: #EFE6D8;
-    --shadow: 0 1px 2px rgba(60,40,10,0.06), 0 10px 28px -16px rgba(60,40,10,0.18);
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #16130E;
-      --surface: #1E1A13;
-      --surface-2: #241F17;
-      --border: #38311F;
-      --text: #EFE8DA;
-      --text-dim: #B3A88F;
-      --text-faint: #7A7160;
-      --accent: #E08A4E;
-      --accent-soft: #3A2515;
-      --accent-ink: #F4C39A;
-      --teal: #5FADA8;
-      --teal-soft: #163331;
-      --same: #6FBF8B;
-      --same-soft: #163425;
-      --diff: #A791E0;
-      --diff-soft: #2A2340;
-      --code-bg: #100D08;
-      --code-text: #EFE6D8;
-      --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 12px 32px -16px rgba(0,0,0,0.6);
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="STM32H747 STCL 펌웨어의 원리, 하드웨어 흐름, 함수, 변수, PI 제어와 환경 보정을 한 파일로 정리한 통합 가이드">
+  <title>STCL 통합 가이드</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f7fb;
+      --surface: #ffffff;
+      --surface-2: #edf3f9;
+      --text: #172132;
+      --muted: #5b687a;
+      --line: #cbd6e3;
+      --blue: #2367c9;
+      --blue-soft: #e4efff;
+      --teal: #087f79;
+      --teal-soft: #ddf5f2;
+      --orange: #b95716;
+      --orange-soft: #fff0e3;
+      --purple: #7353b6;
+      --purple-soft: #eee9fa;
+      --red: #b43c43;
+      --red-soft: #fde9eb;
+      --green: #397d4b;
+      --green-soft: #e5f4e9;
+      --shadow: 0 12px 34px rgba(35, 62, 92, 0.09);
+      --radius: 18px;
     }
-  }
-  :root[data-theme="dark"] {
-    --bg: #16130E;
-    --surface: #1E1A13;
-    --surface-2: #241F17;
-    --border: #38311F;
-    --text: #EFE8DA;
-    --text-dim: #B3A88F;
-    --text-faint: #7A7160;
-    --accent: #E08A4E;
-    --accent-soft: #3A2515;
-    --accent-ink: #F4C39A;
-    --teal: #5FADA8;
-    --teal-soft: #163331;
-    --same: #6FBF8B;
-    --same-soft: #163425;
-    --diff: #A791E0;
-    --diff-soft: #2A2340;
-    --code-bg: #100D08;
-    --code-text: #EFE6D8;
-    --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 12px 32px -16px rgba(0,0,0,0.6);
-  }
 
-  * { box-sizing: border-box; }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111722;
+        --surface: #192230;
+        --surface-2: #202d3d;
+        --text: #edf4fc;
+        --muted: #b0bfd0;
+        --line: #3b4b60;
+        --blue: #7fb3ff;
+        --blue-soft: #193454;
+        --teal: #67d3ca;
+        --teal-soft: #153b3a;
+        --orange: #ffad70;
+        --orange-soft: #4a2b18;
+        --purple: #c4a9ff;
+        --purple-soft: #33284f;
+        --red: #ff9298;
+        --red-soft: #4c252b;
+        --green: #84d99b;
+        --green-soft: #203e2a;
+        --shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
+      }
+    }
 
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: "IBM Plex Sans KR", -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-    font-size: 16.5px;
-    line-height: 1.75;
-    margin: 0;
-    padding: 0 20px 110px;
-    -webkit-font-smoothing: antialiased;
-  }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      line-height: 1.65;
+    }
+    code, .mono {
+      font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+      font-variant-ligatures: none;
+    }
+    code {
+      padding: .12rem .35rem;
+      border-radius: 6px;
+      background: var(--surface-2);
+      color: var(--text);
+    }
+    a { color: var(--blue); }
+    h1, h2, h3 { line-height: 1.28; letter-spacing: -.02em; }
+    h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.6rem); }
+    h2 { margin: 0 0 .65rem; font-size: clamp(1.45rem, 3vw, 2.1rem); }
+    h3 { margin: 0 0 .45rem; font-size: 1.05rem; }
+    p { margin: .35rem 0 1rem; }
+    small, .muted { color: var(--muted); }
 
-  .mono { font-family: "IBM Plex Mono", ui-monospace, Consolas, monospace; }
+    .wrap { width: min(1180px, calc(100% - 32px)); margin: 0 auto; }
+    .hero {
+      padding: 64px 0 38px;
+      background:
+        radial-gradient(circle at 8% 10%, color-mix(in srgb, var(--blue) 16%, transparent), transparent 36%),
+        radial-gradient(circle at 90% 5%, color-mix(in srgb, var(--teal) 13%, transparent), transparent 32%);
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: .5rem;
+      margin-bottom: .9rem;
+      color: var(--blue);
+      font-weight: 700;
+      letter-spacing: .04em;
+    }
+    .eyebrow::before { content: ""; width: 28px; height: 3px; background: currentColor; border-radius: 3px; }
+    .hero p { max-width: 800px; font-size: 1.08rem; color: var(--muted); }
+    .facts {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 28px;
+    }
+    .fact {
+      padding: 16px;
+      background: color-mix(in srgb, var(--surface) 90%, transparent);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+    }
+    .fact b { display: block; font-size: 1.25rem; color: var(--blue); }
+    .fact span { color: var(--muted); font-size: .9rem; }
 
-  h1, h2, h3 { font-family: "Gowun Batang", "IBM Plex Sans KR", serif; text-wrap: balance; }
+    .toc {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      background: color-mix(in srgb, var(--bg) 91%, transparent);
+      backdrop-filter: blur(12px);
+    }
+    .toc-inner { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0; scrollbar-width: thin; }
+    .toc a {
+      flex: 0 0 auto;
+      padding: 7px 11px;
+      border-radius: 9px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: .9rem;
+      font-weight: 650;
+    }
+    .toc a:hover, .toc a:focus-visible { background: var(--surface-2); color: var(--text); }
 
-  a { color: var(--accent-ink, var(--accent)); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
-  a:hover { border-bottom-color: var(--accent); }
-  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    main { padding: 24px 0 80px; }
+    section { scroll-margin-top: 72px; margin-top: 52px; }
+    .section-lead { max-width: 860px; color: var(--muted); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
 
-  .page { max-width: 780px; margin: 0 auto; }
+    .mental-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .mental-card { padding: 20px; border-top: 4px solid var(--blue); }
+    .mental-card:nth-child(2) { border-top-color: var(--teal); }
+    .mental-card:nth-child(3) { border-top-color: var(--purple); }
+    .mental-card p { margin-bottom: 0; color: var(--muted); }
+    .token {
+      display: inline-block;
+      margin: 3px 4px 3px 0;
+      padding: 3px 8px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: .78rem;
+    }
 
-  p { max-width: 68ch; }
-  p.dim { color: var(--text-dim); }
+    .diagram { margin-top: 18px; padding: 18px; overflow: hidden; }
+    .diagram svg { display: block; width: 100%; height: auto; }
+    .diagram figcaption { margin: 12px 6px 0; color: var(--muted); font-size: .92rem; }
+    .diagram text { font-family: Inter, Pretendard, "Noto Sans KR", sans-serif; fill: var(--text); }
+    .diagram .axis { stroke: var(--line); stroke-width: 2; }
+    .diagram .signal { fill: none; stroke: var(--blue); stroke-width: 3; }
+    .diagram .scan { fill: none; stroke: var(--teal); stroke-width: 3; }
+    .diagram .threshold { stroke: var(--orange); stroke-width: 2; stroke-dasharray: 7 6; }
+    .diagram .roi { fill: color-mix(in srgb, var(--purple) 18%, transparent); }
+    .diagram .fit { fill: color-mix(in srgb, var(--red) 20%, transparent); }
+    .diagram .dot { fill: var(--red); }
+    .diagram .minor { fill: var(--muted); font-size: 13px; }
+    .diagram .label { font-size: 14px; font-weight: 700; }
 
-  svg text { font-family: "IBM Plex Sans KR", sans-serif; }
-  svg .mono-label { font-family: "IBM Plex Mono", monospace; }
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(130px, 1fr));
+      gap: 22px;
+      align-items: stretch;
+      margin-top: 20px;
+    }
+    .flow-step {
+      position: relative;
+      min-height: 164px;
+      padding: 16px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+    }
+    .flow-step:not(:last-child)::after {
+      content: "→";
+      position: absolute;
+      top: 50%;
+      right: -20px;
+      transform: translateY(-50%);
+      color: var(--muted);
+      font-size: 1.25rem;
+      font-weight: 800;
+    }
+    .step-no {
+      display: inline-grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      margin-bottom: 10px;
+      border-radius: 50%;
+      background: var(--blue-soft);
+      color: var(--blue);
+      font-weight: 800;
+    }
+    .flow-step p { margin: 0; color: var(--muted); font-size: .86rem; }
+    .flow-step code { display: inline-block; margin: 2px 1px; font-size: .76rem; }
 
-  /* ---------------- Header ---------------- */
-  header.hero { padding: 60px 0 20px; }
-  .kicker {
-    font-family: "IBM Plex Mono", monospace;
-    font-size: 12.5px; letter-spacing: 0.14em; text-transform: uppercase;
-    color: var(--accent); display: flex; align-items: center; gap: 10px; margin-bottom: 14px;
-  }
-  .kicker::before { content: ""; width: 22px; height: 1px; background: var(--accent); }
-  h1.title { font-size: clamp(30px, 5vw, 44px); font-weight: 700; margin: 0 0 14px; }
-  .subtitle { color: var(--text-dim); font-size: 17.5px; max-width: 60ch; margin: 0; }
+    .concept-layout { display: grid; grid-template-columns: 1.08fr .92fr; gap: 18px; }
+    .concept-panel { padding: 22px; }
+    .ratio-box {
+      margin: 14px 0;
+      padding: 16px;
+      border-left: 4px solid var(--blue);
+      border-radius: 0 12px 12px 0;
+      background: var(--blue-soft);
+      font-family: "Cascadia Code", Consolas, monospace;
+      overflow-wrap: anywhere;
+    }
+    .output-map { display: grid; gap: 10px; margin-top: 12px; }
+    .output-row { display: grid; grid-template-columns: 108px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .output-row:last-child { border-bottom: 0; }
+    .output-row b { color: var(--teal); }
+    .output-row p { margin: 0; color: var(--muted); }
 
-  /* ---------------- Figures ---------------- */
-  figure { margin: 28px 0 8px; }
-  .fig-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 22px 20px 14px;
-    box-shadow: var(--shadow);
-    overflow-x: auto;
-  }
-  figure svg { width: 100%; height: auto; display: block; }
-  figcaption { color: var(--text-dim); font-size: 14px; margin-top: 10px; text-align: center; }
-  .legend { display: flex; gap: 20px; justify-content: center; flex-wrap: wrap; font-size: 13px; color: var(--text-dim); margin-top: 8px; }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .swatch { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+    details {
+      margin-top: 12px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    summary { padding: 15px 18px; cursor: pointer; font-weight: 800; }
+    .details-body { padding: 0 18px 18px; color: var(--muted); }
 
-  /* ---------------- Sections ---------------- */
-  section { padding: 46px 0; border-bottom: 1px solid var(--border); }
-  section:last-of-type { border-bottom: none; }
-  .section-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 6px; }
-  .section-num {
-    font-family: "IBM Plex Mono", monospace; font-size: 13px; color: var(--text-faint);
-  }
-  h2.section-title { font-size: 24px; font-weight: 700; margin: 0; }
-  .section-lede { color: var(--text-dim); margin: 10px 0 24px; max-width: 62ch; }
-  h3.sub-title { font-size: 16.5px; font-weight: 600; margin: 30px 0 12px; font-family: "IBM Plex Sans KR", sans-serif; }
+    .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+    .filter-btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 8px 13px;
+      background: var(--surface);
+      color: var(--muted);
+      cursor: pointer;
+      font: inherit;
+      font-size: .88rem;
+      font-weight: 700;
+    }
+    .filter-btn[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-soft); color: var(--blue); }
+    .filter-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 35%, transparent); outline-offset: 2px; }
 
-  ul, ol { padding-left: 22px; max-width: 64ch; }
-  li { margin-bottom: 7px; }
+    .variable-groups { display: grid; gap: 18px; }
+    .variable-group { min-width: 0; padding: 20px; }
+    .variable-group[hidden] { display: none; }
+    .group-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; }
+    .group-head p { margin: 0; max-width: 720px; color: var(--muted); }
+    .badge {
+      flex: 0 0 auto;
+      padding: 5px 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: .76rem;
+      font-weight: 800;
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 820px; }
+    th, td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+    th { color: var(--muted); font-size: .78rem; letter-spacing: .03em; text-transform: uppercase; }
+    td { font-size: .9rem; }
+    tr:last-child td { border-bottom: 0; }
+    td:first-child { width: 24%; }
+    td:nth-child(2) { width: 14%; white-space: nowrap; }
+    .var-name { font-weight: 800; color: var(--blue); }
+    .unit { display: block; color: var(--muted); font-size: .78rem; margin-top: 2px; }
+    .impact { color: var(--muted); }
+    .warn { color: var(--red); font-weight: 700; }
+    .good { color: var(--green); font-weight: 700; }
 
-  /* ---------------- Callouts / cards ---------------- */
-  .callout {
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--accent);
-    background: var(--accent-soft);
-    border-radius: 8px;
-    padding: 14px 18px;
-    font-size: 15px;
-    margin: 18px 0;
-  }
-  .callout b { color: var(--text); }
+    .pi-layout { display: grid; grid-template-columns: 1.1fr .9fr; gap: 18px; align-items: stretch; }
+    .formula { padding: 22px; }
+    .formula-line {
+      padding: 11px 13px;
+      margin: 9px 0;
+      border-left: 4px solid var(--teal);
+      background: var(--teal-soft);
+      border-radius: 0 10px 10px 0;
+      overflow-wrap: anywhere;
+    }
+    .state-map { padding: 22px; }
+    .state-row { display: grid; grid-template-columns: 118px 1fr; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+    .state-row:last-child { border-bottom: 0; }
+    .state-key { font-weight: 800; }
+    .state-row p { margin: 0; color: var(--muted); }
 
-  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 22px 0; }
-  @media (max-width: 620px) { .two-col { grid-template-columns: 1fr; } }
-  .compare-card { border-radius: 10px; padding: 20px; border: 1px solid var(--border); }
-  .compare-card.same { background: var(--same-soft); border-color: color-mix(in srgb, var(--same) 35%, var(--border)); }
-  .compare-card.diff { background: var(--diff-soft); border-color: color-mix(in srgb, var(--diff) 35%, var(--border)); }
-  .compare-card h4 { margin: 0 0 12px; font-size: 15px; font-family: "IBM Plex Sans KR"; }
-  .compare-card.same h4 { color: var(--same); }
-  .compare-card.diff h4 { color: var(--diff); }
-  .compare-card ul { padding-left: 18px; margin: 0; }
-  .compare-card li { font-size: 14.5px; margin-bottom: 8px; }
+    .callouts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 18px; }
+    .callout { padding: 18px; border-left: 5px solid var(--orange); }
+    .callout.danger { border-left-color: var(--red); }
+    .callout h3 { color: var(--orange); }
+    .callout.danger h3 { color: var(--red); }
+    .callout p:last-child { margin-bottom: 0; }
 
-  /* ---------------- Tables ---------------- */
-  .tbl-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); margin: 18px 0; }
-  table { border-collapse: collapse; width: 100%; background: var(--surface); font-size: 14px; }
-  th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  th { color: var(--text-faint); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; background: var(--surface-2); }
-  tr:last-child td { border-bottom: none; }
-  td.mono { font-family: "IBM Plex Mono", monospace; font-size: 13px; white-space: nowrap; }
+    .tuning-list { counter-reset: tune; display: grid; gap: 12px; padding: 0; list-style: none; }
+    .tuning-list li {
+      counter-increment: tune;
+      display: grid;
+      grid-template-columns: 36px 1fr;
+      gap: 12px;
+      align-items: start;
+      padding: 16px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    .tuning-list li::before {
+      content: counter(tune);
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--blue-soft);
+      color: var(--blue);
+      font-weight: 800;
+    }
+    .tuning-list p { margin: .25rem 0 0; color: var(--muted); }
+    .code-block {
+      margin-top: 16px;
+      padding: 18px;
+      overflow-x: auto;
+      border-radius: 14px;
+      background: #111a28;
+      color: #e8f1ff;
+      border: 1px solid #33445d;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: .88rem;
+      line-height: 1.7;
+      white-space: pre;
+    }
+    footer { padding: 30px 0 48px; color: var(--muted); text-align: center; font-size: .86rem; }
 
-  /* ---------------- Code ---------------- */
-  pre {
-    background: var(--code-bg); color: var(--code-text); border-radius: 10px;
-    padding: 16px 18px; overflow-x: auto; font-family: "IBM Plex Mono", monospace;
-    font-size: 13px; line-height: 1.65; box-shadow: var(--shadow); margin: 14px 0;
-  }
-  pre .c1 { color: color-mix(in srgb, var(--accent) 75%, white 15%); }
-  pre .c2 { color: color-mix(in srgb, var(--teal) 70%, white 30%); }
-  :not(pre) > code {
-    background: var(--surface-2); border: 1px solid var(--border);
-    padding: 1px 6px; border-radius: 4px; font-family: "IBM Plex Mono", monospace; font-size: 0.87em;
-  }
-
-  /* step badges for the usage walkthrough */
-  .step {
-    display: flex; gap: 16px; margin: 20px 0;
-  }
-  .step .num {
-    flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%;
-    background: var(--accent); color: var(--surface); font-family: "IBM Plex Mono", monospace;
-    font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center;
-  }
-  .step .body { padding-top: 3px; }
-  .step .body p { margin: 4px 0 0; }
-
-  footer { padding: 44px 0 10px; color: var(--text-faint); font-size: 13px; }
-
-  @media (prefers-reduced-motion: reduce) {
-    .draw-anim { animation: none !important; stroke-dashoffset: 0 !important; }
-  }
-</style>
-
-<div class="page">
-
+    @media (max-width: 980px) {
+      .facts { grid-template-columns: repeat(2, 1fr); }
+      .flow { grid-template-columns: repeat(3, 1fr); }
+      .flow-step:nth-child(3)::after { display: none; }
+      .pi-layout { grid-template-columns: 1fr; }
+      .concept-layout { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 680px) {
+      .wrap { width: min(100% - 20px, 1180px); }
+      .hero { padding-top: 42px; }
+      .facts, .mental-grid, .callouts, .flow { grid-template-columns: 1fr; }
+      .flow-step { min-height: auto; }
+      .flow-step:not(:last-child)::after {
+        content: "↓";
+        top: auto;
+        right: 50%;
+        bottom: -23px;
+        transform: translateX(50%);
+      }
+      .flow-step:nth-child(3)::after { display: block; }
+      .group-head { display: block; }
+      .badge { display: inline-block; margin-top: 8px; }
+      .state-row { grid-template-columns: 1fr; gap: 3px; }
+      .output-row { grid-template-columns: 1fr; gap: 3px; }
+      .diagram { padding: 8px; overflow-x: auto; }
+      .diagram svg { min-width: 760px; }
+      .diagram .minor { font-size: 11px; }
+      .diagram .label { font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
   <header class="hero">
-    <span class="kicker">Beginner's Guide</span>
-    <h1 class="title">STCL 가이드</h1>
-    <p class="subtitle">두 개의 레이저를 하나의 광학 공진기로 비교해서, 기준 레이저에 대상 레이저를 자동으로 고정(락)시키는 시스템입니다. 이 문서는 원리 → 하드웨어 → 소프트웨어 → 사용법 순으로, 처음 보는 사람도 따라올 수 있게 설명합니다.</p>
+    <div class="wrap">
+      <div class="eyebrow">STM32H747 · STCL firmware</div>
+      <h1>STCL 통합 가이드</h1>
+      <p>기존 일반 가이드와 변수 가이드의 내용을 현재 코드에 맞춰 합쳤습니다. 원리와 하드웨어 연결부터 <code>stcl.c</code> 함수·변수, 메인 루프 실행 구조, PI 튜닝과 환경 보정까지 한 문서에서 확인할 수 있습니다.</p>
+      <div class="facts" aria-label="현재 수집 설정">
+        <div class="fact"><b>8.333 MSPS</b><span>ADC1 + ADC2 통합 속도</span></div>
+        <div class="fact"><b>120 ns</b><span>통합 버퍼의 샘플 간격</span></div>
+        <div class="fact"><b>83,334</b><span>한 스캔의 uint16 샘플 수</span></div>
+        <div class="fact"><b>10.00008 ms</b><span>DMA 한 버퍼 처리 주기</span></div>
+      </div>
+    </div>
   </header>
 
-  <figure>
-    <div class="fig-card">
-      <svg viewBox="0 0 900 400" role="img" aria-label="10ms 스캔 한 주기 동안 PZT 구동 전압은 삼각파로 움직이고, 광검출기 신호에는 상승 구간에서 M1-S-M2, 하강 구간에서 M2-S-M1 순서로 여섯 개의 투과 피크가 나타난다">
-        <!-- top: drive waveform -->
-        <text x="60" y="20" class="mono-label" font-size="12" fill="currentColor" opacity="0.55">PZT 스캔 전압 (캐비티 길이)</text>
-        <polyline points="60,95 450,32 840,95" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="5 5" opacity="0.55"/>
-
-        <!-- guide lines from wave to peaks -->
-        <g stroke="currentColor" stroke-width="1" stroke-dasharray="2 4" opacity="0.35">
-          <line x1="150" y1="76" x2="150" y2="230"/>
-          <line x1="280" y1="56" x2="280" y2="190"/>
-          <line x1="410" y1="36" x2="410" y2="230"/>
-          <line x1="490" y1="36" x2="490" y2="230"/>
-          <line x1="620" y1="56" x2="620" y2="190"/>
-          <line x1="750" y1="76" x2="750" y2="230"/>
-        </g>
-
-        <!-- bottom: transmission trace -->
-        <text x="60" y="130" class="mono-label" font-size="12" fill="currentColor" opacity="0.55">광검출기(포토다이오드) 신호</text>
-        <line x1="60" y1="340" x2="840" y2="340" stroke="currentColor" stroke-width="1" opacity="0.3"/>
-
-        <path class="draw-anim" d="M 60,340 L 120,340
-             C 130,340 140,230 150,230 C 160,230 170,340 180,340
-             L 250,340 C 260,340 270,190 280,190 C 290,190 300,340 310,340
-             L 380,340 C 390,340 400,230 410,230 C 420,230 430,340 440,340
-             L 460,340 C 470,340 480,230 490,230 C 500,230 510,340 520,340
-             L 590,340 C 600,340 610,190 620,190 C 630,190 640,340 650,340
-             L 720,340 C 730,340 740,230 750,230 C 760,230 770,340 780,340
-             L 840,340"
-             fill="none" stroke="currentColor" stroke-width="2.5"
-             pathLength="1000" stroke-dasharray="1000" stroke-dashoffset="1000">
-          <animate attributeName="stroke-dashoffset" from="1000" to="0" dur="1.6s" begin="0.15s" fill="freeze" calcMode="spline" keySplines="0.2 0 0.1 1"/>
-        </path>
-
-        <!-- peak dots colored: master (accent) vs slave (teal) -->
-        <circle cx="150" cy="230" r="4.5" fill="var(--accent)"/>
-        <circle cx="280" cy="190" r="4.5" fill="var(--teal)"/>
-        <circle cx="410" cy="230" r="4.5" fill="var(--accent)"/>
-        <circle cx="490" cy="230" r="4.5" fill="var(--accent)"/>
-        <circle cx="620" cy="190" r="4.5" fill="var(--teal)"/>
-        <circle cx="750" cy="230" r="4.5" fill="var(--accent)"/>
-
-        <g text-anchor="middle" fill="currentColor" font-size="14" font-weight="600">
-          <text x="150" y="372">M1</text>
-          <text x="280" y="372">S</text>
-          <text x="410" y="372">M2</text>
-          <text x="490" y="372">M2</text>
-          <text x="620" y="372">S</text>
-          <text x="750" y="372">M1</text>
-        </g>
-
-        <g text-anchor="middle" fill="currentColor" opacity="0.55" font-size="12">
-          <text x="255" y="395">↑ up-scan (0–5 ms)</text>
-          <text x="645" y="395">↓ down-scan (5–10 ms)</text>
-        </g>
-      </svg>
+  <nav class="toc" aria-label="문서 목차">
+    <div class="wrap toc-inner">
+      <a href="#overview">원리·하드웨어</a>
+      <a href="#model">변수의 세 종류</a>
+      <a href="#waveform">파형에서 보기</a>
+      <a href="#pipeline">처리 흐름</a>
+      <a href="#functions">함수 사전</a>
+      <a href="#catalog">변수 사전</a>
+      <a href="#pi">PI 상태</a>
+      <a href="#tuning">조정 순서</a>
+      <a href="#context">비교·환경보정</a>
     </div>
-    <div class="legend">
-      <span><i class="swatch" style="background:var(--accent)"></i>기준 레이저(Master) 피크 — M1, M2</span>
-      <span><i class="swatch" style="background:var(--teal)"></i>락 대상 레이저(Slave) 피크 — S</span>
-    </div>
-    <figcaption>캐비티를 삼각파로 스캔하는 동안, 두 레이저 빛이 순서대로 공진 조건을 지나가며 광검출기에 6개의 투과 피크가 찍힌다. 이 피크들의 <b>시간 간격</b>이 락의 유일한 정보원이다.</figcaption>
-  </figure>
+  </nav>
 
-  <section id="concept">
-    <div class="section-head"><span class="section-num">1</span><h2 class="section-title">핵심 개념 — 왜 피크의 "위치"만 보면 되는가</h2></div>
-    <p class="section-lede">Fabry-Pérot 공진기(거울 두 장 사이의 빈 공간)는 거울 간격에 따라 특정 주파수의 빛만 투과시킵니다. PZT로 거울 간격을 스캔하면, 그 순간의 간격과 공진하는 주파수의 빛만 순간적으로 투과됩니다 — 그래서 스캔 중 특정 시점마다 뾰족한 피크가 나타납니다.</p>
-    <p>기준 레이저(Master)와 락 대상 레이저(Slave)를 같은 공진기에 동시에 통과시키면, 한 번의 스캔 동안 <b>M1 → S → M2</b> 순서로 3개의 피크가 나옵니다. 스캔 속도가 흔들려도(예: PZT가 정확히 선형으로 안 움직여도) 아래 비율은 그 영향을 상쇄합니다:</p>
-    <div class="tbl-wrap">
-      <table>
-        <tbody>
-          <tr><td class="mono" style="width:35%">R = (t<sub>S</sub> − t<sub>M1</sub>) / (t<sub>M2</sub> − t<sub>M1</sub>)</td><td>세 피크의 <b>시간 간격 비율</b>. 스캔 속도가 어떻든 상관없이, S가 M1과 M2 사이 어디쯤 있는지만 알려준다 → 이 값을 슬레이브 레이저 제어에 사용</td></tr>
-          <tr><td class="mono">t<sub>M1</sub> (또는 평균)</td><td>M1(기준 레이저) 피크가 찍힌 절대 시각 자체 → 캐비티 길이가 얼마나 드리프트했는지 알려준다 → 이 값을 캐비티 PZT 제어에 사용</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p>스캔을 톱니파가 아니라 <b>삼각파</b>로 만들면 올라갈 때(M1-S-M2)와 내려갈 때(M2-S-M1) 두 번 측정할 수 있고, 두 결과(R<sub>up</sub>, R<sub>dn</sub>)를 평균 내면 비대칭 오차가 줄어듭니다 — 이게 이 프로젝트가 삼각파를 쓰는 이유입니다.</p>
-  </section>
+  <main class="wrap">
+    <section id="overview">
+      <h2>STCL이 하는 일</h2>
+      <p class="section-lead">하나의 Fabry–Pérot 공진기를 삼각파로 스캔하면서 기준 레이저의 두 피크 M1·M2 사이에서 대상 레이저 피크 S가 어디에 있는지 측정합니다. 절대 피크 위치는 캐비티를, 피크 간 비율은 대상 레이저를 제어합니다.</p>
+      <div class="concept-layout">
+        <article class="card concept-panel">
+          <h3>스캔 속도가 흔들려도 비율은 유지됩니다</h3>
+          <div class="ratio-box">R<sub>up</sub> = (S−M1)/(M2−M1)<br>R<sub>dn</sub> = (M1−S)/(M1−M2)</div>
+          <p class="muted">Up-scan은 M1→S→M2, down-scan은 M2→S→M1 순서이므로 down 값을 같은 M1→M2 좌표로 뒤집습니다. 두 값의 평균이 <span class="mono">R_final</span>이며, 반대 방향 좌표를 그대로 평균해 항상 0.5 쪽으로 상쇄되던 오류를 방지합니다.</p>
+        </article>
+        <article class="card concept-panel">
+          <h3>두 제어 출력의 목적</h3>
+          <div class="output-map">
+            <div class="output-row"><b>Cavity</b><p>M1의 절대 sample index를 목표 위치에 유지하며 transfer cavity PZT를 제어합니다.</p></div>
+            <div class="output-row"><b>Laser</b><p><span class="mono">R_final</span>을 목표 비율에 유지하며 slave laser current 또는 외부 PZT 입력을 제어합니다.</p></div>
+          </div>
+        </article>
+      </div>
 
-  <section id="hardware">
-    <div class="section-head"><span class="section-num">2</span><h2 class="section-title">하드웨어가 신호를 만드는 과정</h2></div>
-    <p class="section-lede">외부 스캔 드라이버의 트리거 한 번이 10ms짜리 측정 한 사이클 전체를 시작시킵니다. 그 다음부터는 사람 개입 없이 하드웨어가 알아서 돕니다.</p>
+      <div class="flow" aria-label="하드웨어부터 메인 루프까지의 데이터 흐름">
+        <article class="flow-step"><span class="step-no">1</span><h3>외부 스캔</h3><p>SA201 trigger<br>PA15 · TIM2 ETR</p></article>
+        <article class="flow-step"><span class="step-no">2</span><h3>TIM2</h3><p>ADC1 TRGO<br>240 ns마다 한 pair</p></article>
+        <article class="flow-step"><span class="step-no">3</span><h3>ADC1 + ADC2</h3><p>Dual interleaved<br>120 ns/sample</p></article>
+        <article class="flow-step"><span class="step-no">4</span><h3>DMA ISR</h3><p>완료 buffer 번호만 기록<br>연산 없이 즉시 복귀</p></article>
+        <article class="flow-step"><span class="step-no">5</span><h3>메인 루프</h3><p><code>adcTask()</code><br><code>stclProcessScan()</code></p></article>
+        <article class="flow-step"><span class="step-no">6</span><h3>DAC</h3><p>Cavity / Laser<br>PI 보정 전압 출력</p></article>
+      </div>
+    </section>
 
-    <figure>
-      <div class="fig-card">
-        <svg viewBox="0 0 900 360" role="img" aria-label="SA201 스캔 드라이버가 PA15로 TTL 펄스를 보내 TIM2를 리셋하고, TIM2가 10MHz로 ADC1과 ADC2를 동시에 트리거하며, DMA가 더블 버퍼에 저장한 뒤 STM32 알고리즘이 처리해 DAC 출력단을 거쳐 캐비티 채널은 SA201의 DC 오프셋 전위차계 자리로, 레이저 채널은 Ti:Sapphire 레이저의 RESN SLOW 또는 FAST EXT INPUT 포트로 나간다">
-          <defs>
-            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
-            </marker>
-          </defs>
+    <section id="model">
+      <h2>먼저 변수의 “수명”부터 구분합니다</h2>
+      <p class="section-lead">이름만 외우기보다 언제 만들어지고 언제 바뀌는지를 알면 코드가 훨씬 쉽게 읽힙니다.</p>
+      <div class="mental-grid">
+        <article class="card mental-card">
+          <h3>① 빌드할 때 고정되는 설정</h3>
+          <div><span class="token">#define STCL_…</span></div>
+          <p>펌웨어를 다시 컴파일해야 바뀝니다. 탐색 간격, ROI 크기, 출력 제한처럼 알고리즘의 구조와 안전 한계를 정합니다.</p>
+        </article>
+        <article class="card mental-card">
+          <h3>② 실행 중 유지되는 상태</h3>
+          <div><span class="token">static g_…</span></div>
+          <p><code>stcl.c</code> 안에서만 보이며 스캔이 끝나도 값이 남습니다. 설정값, 적분 누적값, 최신 결과가 여기에 해당합니다.</p>
+        </article>
+        <article class="card mental-card">
+          <h3>③ 비동기 이벤트와 공유되는 상태</h3>
+          <div><span class="token">volatile</span><span class="token">EXTI ISR</span></div>
+          <p><code>g_bump_lock_enable</code>은 메인 코드와 PE4 EXTI ISR이 함께 접근합니다. 긴 구조체인 설정·결과는 모두 메인 루프가 소유하므로 별도 IRQ 잠금 없이 복사합니다.</p>
+        </article>
+      </div>
+    </section>
 
-          <!-- main pipeline -->
-          <g font-size="12.5" text-anchor="middle">
-            <rect x="10"  y="40" width="120" height="52" rx="8" fill="none" stroke="currentColor"/>
-            <text x="70" y="62" fill="currentColor">SA201</text>
-            <text x="70" y="78" fill="currentColor" opacity="0.6" font-size="11">스캔 드라이버</text>
+    <section id="waveform">
+      <h2>파형 위에 변수를 올려놓으면 이렇게 보입니다</h2>
+      <p class="section-lead">10 ms 버퍼의 앞 절반은 up-scan, 뒤 절반은 down-scan입니다. 각 절반에서 세 피크를 찾고, 피크 중심은 9개 점으로 다시 정밀 계산합니다.</p>
+      <figure class="card diagram">
+        <svg viewBox="0 0 1060 480" role="img" aria-labelledby="wave-title wave-desc">
+          <title id="wave-title">STCL 스캔 파형과 탐색 변수</title>
+          <desc id="wave-desc">10밀리초 삼각 스캔을 상승과 하강 절반으로 나누고, 각 구간에서 세 피크를 stride 탐색한 뒤 ROI 전체 탐색과 9점 피팅을 수행하는 그림</desc>
 
-            <rect x="170" y="40" width="120" height="52" rx="8" fill="none" stroke="var(--accent)"/>
-            <text x="230" y="62" fill="var(--accent)" font-weight="600">TIM2</text>
-            <text x="230" y="78" fill="currentColor" opacity="0.6" font-size="11">PA15 · 10 MHz</text>
+          <line class="axis" x1="70" y1="102" x2="1000" y2="102"/>
+          <path class="scan" d="M70 88 L535 28 L1000 88"/>
+          <text class="label" x="260" y="38">Up-scan · 앞 41,667 samples</text>
+          <text class="label" x="708" y="38">Down-scan · 뒤 41,667 samples</text>
+          <line class="axis" x1="535" y1="18" x2="535" y2="430" stroke-dasharray="5 5"/>
+          <text class="minor" x="522" y="454">5 ms</text>
 
-            <rect x="330" y="40" width="140" height="52" rx="8" fill="none" stroke="currentColor"/>
-            <text x="400" y="62" fill="currentColor">ADC1 + ADC2</text>
-            <text x="400" y="78" fill="currentColor" opacity="0.6" font-size="11">듀얼 인터리브</text>
+          <rect class="roi" x="260" y="140" width="178" height="248" rx="10"/>
+          <rect class="fit" x="339" y="140" width="20" height="248" rx="5"/>
+          <text class="label" x="272" y="164">ROI: cursor ±833 samples</text>
+          <text class="minor" x="272" y="184">약 ±99.96 µs, 내부는 1점씩 전수 검색</text>
 
-            <rect x="510" y="40" width="130" height="52" rx="8" fill="none" stroke="currentColor"/>
-            <text x="575" y="62" fill="currentColor">DMA</text>
-            <text x="575" y="78" fill="currentColor" opacity="0.6" font-size="11">더블 버퍼</text>
+          <line class="threshold" x1="70" y1="286" x2="1000" y2="286"/>
+          <text class="label" x="78" y="278">g_threshold = 500 LSB</text>
 
-            <rect x="680" y="40" width="150" height="52" rx="8" fill="none" stroke="var(--accent)"/>
-            <text x="755" y="60" fill="var(--accent)" font-weight="600">STM32</text>
-            <text x="755" y="76" fill="currentColor" opacity="0.6" font-size="11">피크탐색·PI 제어</text>
+          <line class="axis" x1="70" y1="390" x2="1000" y2="390"/>
+          <path class="signal" d="M70 390
+            C120 390,128 385,140 355 C151 326,159 200,177 160 C195 200,203 326,214 355 C225 385,238 390,262 390
+            C286 390,297 384,309 350 C321 314,329 186,349 145 C369 186,377 314,389 350 C401 384,414 390,440 390
+            C461 390,474 384,486 351 C498 318,506 218,524 178 C532 196,534 230,535 264
+            C536 230,538 196,546 178 C564 218,572 318,584 351 C596 384,609 390,630 390
+            C656 390,669 384,681 350 C693 314,701 186,721 145 C741 186,749 314,761 350 C773 384,784 390,808 390
+            C832 390,845 385,856 355 C867 326,875 200,893 160 C911 200,919 326,930 355 C942 385,950 390,1000 390"/>
 
-            <line x1="130" y1="66" x2="166" y2="66" stroke="currentColor" marker-end="url(#arrow)"/>
-            <text x="148" y="56" font-size="10.5" opacity="0.6">TTL 펄스</text>
-            <line x1="290" y1="66" x2="326" y2="66" stroke="currentColor" marker-end="url(#arrow)"/>
-            <line x1="470" y1="66" x2="506" y2="66" stroke="currentColor" marker-end="url(#arrow)"/>
-            <line x1="640" y1="66" x2="676" y2="66" stroke="currentColor" marker-end="url(#arrow)"/>
+          <text class="label" x="164" y="138">M1</text>
+          <text class="label" x="344" y="124">S</text>
+          <text class="label" x="522" y="157" text-anchor="end">M2 ↑</text>
+          <text class="label" x="548" y="157">M2 ↓</text>
+          <text class="label" x="716" y="124">S</text>
+          <text class="label" x="882" y="138">M1</text>
+
+          <g aria-label="9-point fit samples">
+            <circle class="dot" cx="341" cy="198" r="4"/><circle class="dot" cx="343" cy="179" r="4"/>
+            <circle class="dot" cx="345" cy="160" r="4"/><circle class="dot" cx="347" cy="149" r="4"/>
+            <circle class="dot" cx="349" cy="145" r="5"/><circle class="dot" cx="351" cy="149" r="4"/>
+            <circle class="dot" cx="353" cy="160" r="4"/><circle class="dot" cx="355" cy="179" r="4"/>
+            <circle class="dot" cx="357" cy="198" r="4"/>
           </g>
+          <path d="M360 215 C395 225,410 225,438 216" fill="none" stroke="var(--red)" stroke-width="2"/>
+          <text class="label" x="442" y="215">g_fit_half_width = 4 (default)</text>
+          <text class="minor" x="442" y="236">최대점 좌우 4개씩, 총 9점</text>
 
-          <!-- DAC stage -->
-          <path d="M755,92 C755,120 730,120 730,160" fill="none" stroke="currentColor" marker-end="url(#arrow)"/>
-          <rect x="630" y="160" width="200" height="52" rx="8" fill="none" stroke="var(--teal)"/>
-          <text x="730" y="180" text-anchor="middle" fill="var(--teal)" font-weight="600" font-size="12.5">DAC 출력단</text>
-          <text x="730" y="196" text-anchor="middle" fill="currentColor" opacity="0.6" font-size="10.5">내부(0~3.3V) / 외장(±10V) · UART로 선택</text>
-
-          <!-- physical destinations -->
-          <path d="M680,212 C640,240 600,250 565,278" fill="none" stroke="currentColor" marker-end="url(#arrow)"/>
-          <text x="595" y="248" font-size="10.5" opacity="0.6" text-anchor="middle">Cavity</text>
-          <path d="M780,212 L780,278" fill="none" stroke="currentColor" marker-end="url(#arrow)"/>
-          <text x="800" y="248" font-size="10.5" opacity="0.6" text-anchor="middle">Laser</text>
-
-          <rect x="470" y="278" width="190" height="62" rx="8" fill="none" stroke="var(--accent)"/>
-          <text x="565" y="300" text-anchor="middle" fill="var(--accent)" font-weight="600" font-size="12.5">SA201 DC Offset</text>
-          <text x="565" y="317" text-anchor="middle" fill="currentColor" opacity="0.65" font-size="10.5">Voffset 전위차계 자리</text>
-          <text x="565" y="332" text-anchor="middle" fill="currentColor" opacity="0.65" font-size="10.5">(제거 후 직결)</text>
-
-          <rect x="680" y="278" width="200" height="62" rx="8" fill="none" stroke="var(--accent)"/>
-          <text x="780" y="300" text-anchor="middle" fill="var(--accent)" font-weight="600" font-size="12.5">Ti:Sapphire 레이저</text>
-          <text x="780" y="317" text-anchor="middle" fill="currentColor" opacity="0.65" font-size="10.5">RESN SLOW /</text>
-          <text x="780" y="332" text-anchor="middle" fill="currentColor" opacity="0.65" font-size="10.5">FAST EXT INPUT</text>
-
-          <!-- PC side -->
-          <g font-size="12.5" text-anchor="middle">
-            <rect x="190" y="160" width="150" height="52" rx="8" fill="none" stroke="currentColor" stroke-dasharray="4 3"/>
-            <text x="265" y="180" fill="currentColor">터미널(PC)</text>
-            <text x="265" y="196" fill="currentColor" opacity="0.6" font-size="11">USART1 · CLI</text>
-
-            <rect x="10" y="160" width="150" height="52" rx="8" fill="none" stroke="currentColor" stroke-dasharray="4 3"/>
-            <text x="85" y="180" fill="currentColor">PC 프로그램</text>
-            <text x="85" y="196" fill="currentColor" opacity="0.6" font-size="11">USB-CDC · 프로토콜</text>
+          <g aria-label="stride samples" fill="var(--orange)">
+            <circle cx="78" cy="390" r="3"/><circle cx="96" cy="390" r="3"/><circle cx="114" cy="389" r="3"/>
+            <circle cx="132" cy="371" r="3"/><circle cx="150" cy="303" r="4"/>
           </g>
-          <line x1="270" y1="160" x2="700" y2="94" stroke="currentColor" stroke-dasharray="3 3" opacity="0.5" marker-end="url(#arrow)"/>
-          <line x1="90" y1="160" x2="695" y2="88" stroke="currentColor" stroke-dasharray="3 3" opacity="0.5" marker-end="url(#arrow)"/>
+          <path d="M78 420 L150 420" stroke="var(--orange)" stroke-width="2"/>
+          <path d="M78 415 L78 425 M96 415 L96 425 M114 415 L114 425 M132 415 L132 425 M150 415 L150 425" stroke="var(--orange)" stroke-width="2"/>
+          <text class="label" x="75" y="448">g_stride = 8 (default) → 0.96 µs씩 건너뛰며 threshold 탐색</text>
+
+          <text class="minor" x="66" y="474">0 ms</text>
+          <text class="minor" x="966" y="474">10.00008 ms</text>
         </svg>
+        <figcaption><code>g_stride</code>는 빠른 “후보 발견”에만 쓰입니다. 후보를 찾은 뒤 <code>g_roi_half_width</code> 안에서는 모든 샘플을 조사하므로 최종 최대점은 원래 120 ns 해상도로 선택됩니다. 세 탐색값은 <code>stcl search</code>로 바꾸며 Flash에 저장됩니다.</figcaption>
+      </figure>
+    </section>
+
+    <section id="pipeline">
+      <h2>한 스캔이 처리되는 순서</h2>
+      <p class="section-lead">아래 순서가 곧 메인 루프에서 호출되는 <code>stclProcessScan()</code>의 실행 순서입니다. 각 상자 안의 이름이 그 단계에 직접 영향을 주는 변수입니다.</p>
+      <div class="flow" aria-label="STCL 처리 파이프라인">
+        <article class="flow-step"><span class="step-no">1</span><h3>DMA 버퍼</h3><p>83,334 samples<br>앞/뒤 절반으로 분할<br><code>g_scan_seq</code></p></article>
+        <article class="flow-step"><span class="step-no">2</span><h3>피크 후보 탐색</h3><p><code>g_stride</code><br><code>g_threshold</code><br><code>g_roi_half_width</code></p></article>
+        <article class="flow-step"><span class="step-no">3</span><h3>서브샘플 피팅</h3><p>역수 로렌츠 2차 피팅<br><code>g_fit_half_width</code></p></article>
+        <article class="flow-step"><span class="step-no">4</span><h3>비율 계산</h3><p><span class="mono">R_up, R_dn</span> 평균<br><code>STCL_RATIO_SANITY_LIMIT</code></p></article>
+        <article class="flow-step"><span class="step-no">5</span><h3>PI 제어</h3><p><code>g_reference</code><br><code>g_gains</code><br><code>g_*_integral</code></p></article>
+        <article class="flow-step"><span class="step-no">6</span><h3>DAC와 결과</h3><p><code>g_dac_mode</code><br><code>g_last_result</code><br><code>g_result_ready</code></p></article>
       </div>
-      <figcaption>실선 화살표 = 매 스캔 자동으로 흐르는 데이터·전압. 점선 = 사람/PC가 필요할 때만 개입하는 경로. Cavity 채널은 SA201의 Voffset 전위차계를 <a href="https://github.com/JQIamo/Scanning-Transfer-Cavity-Lock" target="_blank" rel="noopener">제거하고 그 자리에 직결</a>, Laser 채널은 Ti:Sapphire 레이저의 외부 변조 입력에 연결합니다.</figcaption>
-    </figure>
+    </section>
 
-    <ul>
-      <li><b>TIM2</b>가 정확히 10MHz(100ns 간격)로 ADC를 때려서, 10ms 동안 100,000개 샘플이 쌓입니다. 시작 신호는 SA201이 <b>PA15로 보내는 TTL 펄스</b> 한 번입니다 (TIM2를 Reset Mode로 매 스캔마다 재동기화).</li>
-      <li><b>ADC1(master)+ADC2(slave)</b>가 번갈아 변환해서 실질 10 MSPS를 냅니다 (Dual-interleaved).</li>
-      <li><b>DMA 더블 버퍼</b>: 버퍼 2개를 하드웨어가 자동으로 번갈아 채웁니다. 한쪽을 CPU가 분석하는 동안 다른 쪽에 다음 스캔이 쌓이므로, 데이터가 겹치거나 끊기지 않습니다.</li>
-      <li>계산된 두 출력 전압은 <b>내부 DAC(0~3.3V)</b> 또는 <b>외장 DAC8562(±10V)</b> 중 하나로 나갑니다(CLI로 전환) — 그리고 각 채널은 항상 같은 물리적 목적지로 갑니다: <b>Cavity → SA201 DC Offset</b>, <b>Laser → Ti:Sapphire 레이저 외부 변조 입력</b>.</li>
-    </ul>
-  </section>
+    <section id="functions">
+      <h2><code>stcl.c</code> 함수 사전</h2>
+      <p class="section-lead">DMA 완료 ISR에서는 아래 알고리즘 함수를 호출하지 않습니다. ISR은 완료 버퍼만 게시하고, <code>apMain()</code> → <code>adcTask()</code> → <code>stclProcessScan()</code> 경로가 메인 루프에서 계산을 수행합니다.</p>
 
-  <section id="algorithm">
-    <div class="section-head"><span class="section-num">3</span><h2 class="section-title">10ms마다 반복되는 계산</h2></div>
-    <p class="section-lede">스캔 하나가 끝날 때마다(=10ms마다) 아래 5단계가 자동으로 실행됩니다. 사람이 할 일은 게인과 목표값을 정해주는 것뿐입니다.</p>
-
-    <figure>
-      <div class="fig-card">
-        <svg viewBox="0 0 820 190" role="img" aria-label="스캔 완료 후 피크 탐색, 서브샘플 피팅, 비율 계산, PI 제어를 거쳐 DAC로 출력하며, 락이 꺼져 있으면 적분항을 리셋하고 0V를 출력하는 갈림길이 있다">
-          <defs>
-            <marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
-            </marker>
-          </defs>
-          <g font-size="12" text-anchor="middle">
-            <rect x="0"   y="15" width="120" height="52" rx="8" fill="none" stroke="currentColor"/>
-            <text x="60" y="37" fill="currentColor">피크 탐색</text>
-            <text x="60" y="53" fill="currentColor" opacity="0.6" font-size="10.5">스트라이드+ROI</text>
-
-            <rect x="155" y="15" width="130" height="52" rx="8" fill="none" stroke="currentColor"/>
-            <text x="220" y="37" fill="currentColor">서브샘플 피팅</text>
-            <text x="220" y="53" fill="currentColor" opacity="0.6" font-size="10.5">9점 역수 로렌츠</text>
-
-            <rect x="320" y="15" width="120" height="52" rx="8" fill="none" stroke="currentColor"/>
-            <text x="380" y="37" fill="currentColor">비율 계산</text>
-            <text x="380" y="53" fill="currentColor" opacity="0.6" font-size="10.5">R_up, R_dn → R_final</text>
-
-            <rect x="475" y="15" width="120" height="52" rx="8" fill="none" stroke="var(--accent)"/>
-            <text x="535" y="37" fill="var(--accent)" font-weight="600">PI 제어</text>
-            <text x="535" y="53" fill="currentColor" opacity="0.6" font-size="10.5">게인 × 오차 + 적분</text>
-
-            <rect x="630" y="15" width="120" height="52" rx="8" fill="none" stroke="currentColor"/>
-            <text x="690" y="37" fill="currentColor">DAC 출력</text>
-            <text x="690" y="53" fill="currentColor" opacity="0.6" font-size="10.5">Cavity / Laser</text>
-
-            <line x1="120" y1="41" x2="151" y2="41" stroke="currentColor" marker-end="url(#arrow2)"/>
-            <line x1="285" y1="41" x2="316" y2="41" stroke="currentColor" marker-end="url(#arrow2)"/>
-            <line x1="440" y1="41" x2="471" y2="41" stroke="currentColor" marker-end="url(#arrow2)"/>
-            <line x1="595" y1="41" x2="626" y2="41" stroke="currentColor" marker-end="url(#arrow2)"/>
-          </g>
-          <g font-size="11.5" text-anchor="middle">
-            <rect x="475" y="120" width="120" height="52" rx="8" fill="none" stroke="currentColor" stroke-dasharray="4 3"/>
-            <text x="535" y="142" fill="currentColor">락 OFF일 때</text>
-            <text x="535" y="158" fill="currentColor" opacity="0.6" font-size="10.5">적분=0, 0V 출력</text>
-          </g>
-          <path d="M535,67 L535,118" fill="none" stroke="currentColor" stroke-dasharray="3 3" marker-end="url(#arrow2)"/>
-        </svg>
+      <div class="flow" aria-label="DMA 완료 이후 함수 호출 관계">
+        <article class="flow-step"><span class="step-no">1</span><h3>DMA IRQ</h3><p><code>adcDmaM0Cplt</code> 또는 <code>adcDmaM1Cplt</code><br>buffer index 게시</p></article>
+        <article class="flow-step"><span class="step-no">2</span><h3>apMain</h3><p>무한 루프에서<br><code>adcTask()</code> 반복 호출</p></article>
+        <article class="flow-step"><span class="step-no">3</span><h3>adcTask</h3><p>완료 버퍼 claim<br>D-Cache invalidate</p></article>
+        <article class="flow-step"><span class="step-no">4</span><h3>Process</h3><p><code>stclProcessScan()</code><br>한 스캔 진입점</p></article>
+        <article class="flow-step"><span class="step-no">5</span><h3>Analyze</h3><p><code>stclFindPeaks</code><br><code>stclFitPeak</code></p></article>
+        <article class="flow-step"><span class="step-no">6</span><h3>Control</h3><p>ratio·PI 계산<br><code>stclDacWrite</code></p></article>
       </div>
-      <figcaption>물리 스위치(PE4)나 <code>stcl lock off</code> 명령으로 락을 끄면, PI 적분항을 0으로 리셋하고 출력도 기본값으로 되돌려 재시작을 깔끔하게 만듭니다.</figcaption>
-    </figure>
-  </section>
 
-  <section id="usage">
-    <div class="section-head"><span class="section-num">4</span><h2 class="section-title">직접 써보기</h2></div>
-    <p class="section-lede">보드에 전원을 넣으면 위 과정은 이미 자동으로 돌아갑니다. 아래는 상태를 확인하고 값을 바꿔보는 방법입니다.</p>
+      <article class="card variable-group" style="margin-top:18px">
+        <div class="group-head"><div><h3>내부 알고리즘 함수</h3><p><code>static</code> 함수는 <code>stcl.c</code> 안에서만 호출되며 외부 모듈에는 공개되지 않습니다.</p></div><span class="badge">private</span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>함수</th><th>실행 문맥</th><th>입력 → 반환</th><th>역할과 부작용</th></tr></thead>
+            <tbody>
+              <tr><td><span class="var-name mono">stclClampF()</span><span class="unit">static inline</span></td><td>메인 루프</td><td><span class="mono">x, lo, hi → float</span></td><td>값을 지정 범위로 제한합니다. 피팅 delta, ratio, 적분항, DAC 출력 제한에 공통으로 사용합니다.</td></tr>
+              <tr><td><span class="var-name mono">stclFindPeaks()</span><span class="unit">static</span></td><td>메인 루프</td><td><span class="mono">buffer, range, idx[] → 0…3</span></td><td>Stride로 threshold 후보를 찾고 ROI를 전수 조사하여 시간순 피크 인덱스 최대 3개를 기록합니다.</td></tr>
+              <tr><td><span class="var-name mono">stclFitPeak()</span><span class="unit">static</span></td><td>메인 루프</td><td><span class="mono">buffer, bounds, index → float index</span></td><td>최대점 주변 9개 샘플을 역수 로렌츠 2차식으로 피팅하여 서브샘플 피크 위치를 반환합니다.</td></tr>
+              <tr><td><span class="var-name mono">stclDacWrite()</span><span class="unit">static</span></td><td>메인 루프</td><td><span class="mono">channel, millivolt → void</span></td><td><code>g_dac_mode</code>에 따라 내부 DAC 또는 DAC8562로 전달합니다. 실제 하드웨어 출력이 발생합니다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
 
-    <div class="step">
-      <div class="num">1</div>
-      <div class="body">
-        <b>빌드하기</b>
-        <pre>cd CM7
-cmake --preset Debug
-cmake --build --preset Debug</pre>
+      <article class="card variable-group" style="margin-top:18px">
+        <div class="group-head"><div><h3>스캔 처리와 하드웨어 이벤트</h3><p>한 함수만 전체 스캔 연산을 담당하고, EXTI 콜백은 lock 플래그만 짧게 토글합니다.</p></div><span class="badge">processing</span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>함수</th><th>실행 문맥</th><th>입력 → 반환</th><th>역할과 부작용</th></tr></thead>
+            <tbody>
+              <tr><td><span class="var-name mono">stclProcessScan()</span><span class="unit">public core</span></td><td><b>메인 루프</b><span class="unit">약 10 ms마다</span></td><td><span class="mono">buffer, length → void</span></td><td>앞/뒤 반주기의 6개 피크 검출, 피팅, R 계산, PI, DAC 출력과 최신 결과 저장을 순서대로 수행합니다. 다음 DMA 전환 전 10 ms 안에 끝나야 합니다.</td></tr>
+              <tr><td><span class="var-name mono">HAL_GPIO_EXTI_Callback()</span><span class="unit">HAL callback</span></td><td><b>EXTI ISR</b></td><td><span class="mono">gpio_pin → void</span></td><td>PE4 lock switch 이벤트이면 <code>g_bump_lock_enable</code>만 토글하고 즉시 복귀합니다. 긴 연산은 하지 않습니다.</td></tr>
+              <tr><td><span class="var-name mono">stclInit()</span><span class="unit">public</span></td><td>부팅·메인</td><td><span class="mono">void → bool</span></td><td>CRC가 유효한 Flash 설정을 불러오고, 실패하면 안전한 기본값을 적용한 뒤 CLI와 환경 보정 모듈을 초기화합니다. lock은 저장하지 않으며 부팅할 때 항상 OFF입니다.</td></tr>
+              <tr><td><span class="var-name mono">stclTask()</span><span class="unit">public task</span></td><td><b>메인 루프</b></td><td><span class="mono">void → void</span></td><td>변경된 설정의 Flash 저장을 처리합니다. sector erase/program은 lock과 reference capture가 모두 멈췄을 때만 실행합니다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card variable-group" style="margin-top:18px">
+        <div class="group-head"><div><h3>설정·상태 API와 CLI</h3><p>PC 프로토콜 또는 CLI가 알고리즘 설정을 읽고 바꾸는 공개 인터페이스입니다.</p></div><span class="badge">public API</span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>함수</th><th>대상 상태</th><th>반환</th><th>용도</th></tr></thead>
+            <tbody>
+              <tr><td><span class="var-name mono">stclSetLockEnable()</span></td><td><span class="mono">g_bump_lock_enable</span></td><td><span class="mono">bool</span></td><td>유효한 reference가 있을 때만 lock ON을 허용합니다. OFF 시 두 PI 적분값과 두 DAC 경로를 안전 출력으로 초기화합니다.</td></tr>
+              <tr><td><span class="var-name mono">stclGetLockEnable()</span></td><td><span class="mono">g_bump_lock_enable</span></td><td><span class="mono">bool</span></td><td>현재 lock 허용 상태를 읽습니다.</td></tr>
+              <tr><td><span class="var-name mono">stclSetPiGains()</span></td><td><span class="mono">g_gains</span></td><td><span class="mono">bool</span></td><td>Cavity와 laser의 Kp·Ki 네 값을 검증해 갱신하고 Flash 저장 대기 상태로 만듭니다.</td></tr>
+              <tr><td><span class="var-name mono">stclGetPiGains()</span></td><td><span class="mono">g_gains</span></td><td>구조체 복사</td><td>현재 PI 이득을 호출자 버퍼로 복사합니다.</td></tr>
+              <tr><td><span class="var-name mono">stclSetReference()</span></td><td><span class="mono">g_reference</span></td><td><span class="mono">bool</span></td><td>Cavity sample-index 목표와 laser ratio 목표를 검증해 갱신하고 Flash 저장 대기 상태로 만듭니다.</td></tr>
+              <tr><td><span class="var-name mono">stclStartReferenceCapture()</span></td><td><span class="mono">g_reference_capture</span></td><td><span class="mono">bool</span></td><td>lock OFF에서 완전한 up/down 스캔 10회를 평균해 cavity_ref와 laser_ref를 만들고 자동 저장합니다.</td></tr>
+              <tr><td><span class="var-name mono">stclGetReference()</span></td><td><span class="mono">g_reference</span></td><td>구조체 복사</td><td>현재 두 reference를 읽습니다.</td></tr>
+              <tr><td><span class="var-name mono">stclSetDacMode()</span></td><td><span class="mono">g_dac_mode</span></td><td><span class="mono">bool</span></td><td>내부 DAC와 외장 DAC8562 중 출력 경로를 선택합니다. 전환 전에 두 경로 모두 0 mV로 초기화합니다.</td></tr>
+              <tr><td><span class="var-name mono">stclGetDacMode()</span></td><td><span class="mono">g_dac_mode</span></td><td><span class="mono">uint8_t</span></td><td>현재 DAC 경로를 읽습니다.</td></tr>
+              <tr><td><span class="var-name mono">stclSetThreshold()</span></td><td><span class="mono">g_threshold</span></td><td><span class="mono">bool</span></td><td>피크 후보 ADC threshold를 실행 중 변경하고 Flash 저장 대기 상태로 만듭니다.</td></tr>
+              <tr><td><span class="var-name mono">stclSetPeakSearchConfig()</span></td><td><span class="mono">g_stride, g_roi_half_width, g_fit_half_width</span></td><td><span class="mono">bool</span></td><td>세 피크 탐색 변수를 함께 검증·변경해 중간 불일치 상태를 막습니다.</td></tr>
+              <tr><td><span class="var-name mono">stclSaveSettings()</span></td><td><span class="mono">stcl_settings_t</span></td><td><span class="mono">bool</span></td><td>버전·길이·CRC32가 포함된 설정 레코드를 CM7 Bank 1의 예약 sector 7에 기록하고 read-back 검증합니다.</td></tr>
+              <tr><td><span class="var-name mono">stclGetThreshold()</span></td><td><span class="mono">g_threshold</span></td><td><span class="mono">uint16_t</span></td><td>현재 threshold를 읽습니다.</td></tr>
+              <tr><td><span class="var-name mono">stclGetLastResult()</span></td><td><span class="mono">g_last_result</span></td><td><span class="mono">bool + result copy</span></td><td>첫 스캔 전에는 false, 이후에는 가장 최근 계산 결과를 복사하고 true를 반환합니다.</td></tr>
+              <tr><td><span class="var-name mono">cliStcl()</span><span class="unit">static CLI handler</span></td><td>위 설정 API</td><td>CLI 출력</td><td><code>status</code>, <code>lock</code>, <code>DACmode</code>, <code>gains</code>, <code>ref capture</code>, <code>search</code>, <code>threshold</code>, <code>config</code> 하위 명령을 처리합니다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <section id="catalog">
+      <h2>변수 사전</h2>
+      <p class="section-lead">“역할”은 현재 코드가 실제로 사용하는 방식이고, “조정 영향”은 값을 바꿀 때 예상되는 속도·안정성의 변화입니다.</p>
+      <div class="filters" role="group" aria-label="변수 종류 필터">
+        <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">전체</button>
+        <button class="filter-btn" type="button" data-filter="search" aria-pressed="false">피크 탐색</button>
+        <button class="filter-btn" type="button" data-filter="control" aria-pressed="false">PI·출력</button>
+        <button class="filter-btn" type="button" data-filter="runtime" aria-pressed="false">런타임 상태</button>
+        <button class="filter-btn" type="button" data-filter="result" aria-pressed="false">결과·통신</button>
       </div>
-    </div>
 
-    <div class="step">
-      <div class="num">2</div>
-      <div class="body">
-        <b>터미널 연결 (CLI, USART1, 115200 8N1)</b>
-        <p>TeraTerm이나 PuTTY로 보드의 USART1(디버그 UART)에 연결합니다. USB 포트(UART2)는 CLI가 아니라 나중에 만들 PC 프로그램용 프로토콜 전용이라 여기서는 쓰지 않습니다.</p>
+      <div class="variable-groups" aria-live="polite">
+        <article class="card variable-group" data-group="search">
+          <div class="group-head"><div><h3>피크 탐색과 정밀 위치 계산</h3><p>속도를 높이는 거친 탐색과 정확도를 확보하는 정밀 탐색을 분리합니다.</p></div><span class="badge">search</span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>변수</th><th>현재값·단위</th><th>역할</th><th>값을 바꾸면</th></tr></thead>
+              <tbody>
+                <tr><td><span class="var-name mono">g_stride</span><span class="unit">Flash runtime 설정</span></td><td><b>기본 8 samples</b><span class="unit">0.96 µs</span></td><td>threshold를 찾는 동안 검사 인덱스를 8씩 증가시킵니다. <code>stcl search</code>로 변경합니다.</td><td class="impact">크게 하면 빠르지만 폭이 좁은 피크를 건너뛸 위험이 커집니다. 작게 하면 안전하지만 메인 루프의 스캔 처리 시간이 증가합니다.</td></tr>
+                <tr><td><span class="var-name mono">g_roi_half_width</span><span class="unit">Flash runtime 설정</span></td><td><b>기본 833 samples</b><span class="unit">±99.96 µs</span></td><td>threshold를 넘긴 위치 주변에서 실제 최대값을 1샘플 간격으로 찾는 범위입니다.</td><td class="impact">너무 작으면 피크 정점을 놓치고, 너무 크면 인접 피크까지 같은 ROI에 들어와 하나가 누락될 수 있습니다.</td></tr>
+                <tr><td><span class="var-name mono">g_fit_half_width</span><span class="unit">Flash runtime 설정</span></td><td><b>기본 4 samples</b><span class="unit">k=-4…+4, 총 9점</span></td><td>정수 인덱스 최대점 주변의 역수 로렌츠 피팅 창입니다.</td><td class="impact">코드는 설정한 폭에 맞춰 최소자승의 N·Σk²·Σk⁴를 다시 계산하므로 1…32 범위에서 수식도 함께 조정됩니다.</td></tr>
+                <tr><td><span class="var-name mono">STCL_PEAKS_PER_HALF</span><span class="unit">컴파일 상수</span></td><td><b>3 peaks</b><span class="unit">up 3 + down 3</span></td><td>각 반주기에서 요구하는 피크 수입니다. Up은 M1/S/M2, Down은 M2/S/M1입니다.</td><td class="impact">배열 크기와 결과 매핑이 이 값 3을 전제로 하므로 단독 변경하면 안 됩니다.</td></tr>
+                <tr><td><span class="var-name mono">STCL_RATIO_SANITY_LIMIT</span><span class="unit">컴파일 상수</span></td><td><b>±10.0</b><span class="unit">무차원 비율</span></td><td>M1과 M2가 거의 같은 위치일 때 분모가 작아져 발생하는 비정상 비율 폭주를 제한합니다.</td><td class="impact">정상적인 S가 M1과 M2 사이에 있으면 R은 대개 0…1입니다. ±10은 정상 범위 제한이 아니라 최후의 폭주 방지선입니다.</td></tr>
+                <tr><td><span class="var-name mono">g_threshold</span><span class="unit">Flash runtime 설정</span></td><td><b>기본 500 LSB</b><span class="unit">12-bit full scale의 약 12.2%</span></td><td>거친 탐색에서 “피크 후보가 시작됐다”고 판단하는 ADC 레벨입니다. CLI로 변경됩니다.</td><td class="impact">너무 낮으면 노이즈를 피크로 잡고, 너무 높으면 작은 피크를 놓칩니다. 베이스라인보다 높고 가장 작은 정상 피크보다 낮아야 합니다.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card variable-group" data-group="control">
+          <div class="group-head"><div><h3>PI 제한과 DAC 출력</h3><p>출력이 천천히 포화되는 문제와 하드웨어 범위를 벗어나는 문제를 막는 값입니다.</p></div><span class="badge">control</span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>변수</th><th>현재값·단위</th><th>역할</th><th>값을 바꾸면</th></tr></thead>
+              <tbody>
+                <tr><td><span class="var-name mono">STCL_ANTI_WINDUP_LIMIT</span><span class="unit">컴파일 상수</span></td><td><b>±5000</b><span class="unit">누적 오차 단위</span></td><td>두 PI 적분 상태가 무한히 누적되는 것을 막습니다.</td><td class="impact"><span class="warn">cavity는 sample-index 오차, laser는 ratio 오차라 단위가 다릅니다.</span> 하나의 공통 제한값이 두 루프에 똑같이 적절한지는 실험 확인이 필요합니다.</td></tr>
+                <tr><td><span class="var-name mono">STCL_OUTPUT_LIMIT_MV</span><span class="unit">컴파일 상수</span></td><td><b>±10,000 mV</b></td><td>PI 계산 결과를 DAC로 보내기 전에 최종 출력 전압을 제한합니다.</td><td class="impact">외장 DAC8562 ±10 V 경로에 맞습니다. 내부 DAC는 드라이버에서 실제로 0…3300 mV로 다시 클램프됩니다.</td></tr>
+                <tr><td><span class="var-name mono">STCL_DEFAULT_OFFSET_MV</span><span class="unit">컴파일 상수</span></td><td><b>0 mV</b></td><td>락이 꺼졌을 때의 출력이며, 락이 켜졌을 때 PI 출력의 기준 오프셋입니다.</td><td class="impact">액추에이터의 중앙 동작점이 0 V가 아니라면 이 값을 안전한 바이어스로 설정합니다.</td></tr>
+                <tr><td><span class="var-name mono">g_gains</span><span class="unit">Flash struct</span></td><td><b>기본 Kp=1.0, Ki=0.01</b><span class="unit">cavity/laser 각각</span></td><td>오차와 누적 오차가 출력 mV에 미치는 크기입니다. CLI의 <span class="mono">stcl gains</span>로 변경합니다.</td><td class="impact">Kp를 키우면 즉각 반응이 강해지고, Ki를 키우면 정상상태 오차가 빨리 사라지지만 진동·불안정 위험이 증가합니다.</td></tr>
+                <tr><td><span class="var-name mono">g_reference</span><span class="unit">Flash struct</span></td><td><b>부팅 기본값 invalid</b><span class="unit">sample index / ratio</span></td><td>cavity는 양방향 M1을 같은 좌표로 환산한 목표, laser는 R_final 목표입니다. <code>stcl ref capture</code>가 완전한 스캔 10회를 평균합니다.</td><td class="impact">CRC가 유효한 저장 reference가 없으면 lock ON을 거부합니다. 수동 <code>stcl ref</code>도 가능하지만 정상 스캔 평균 캡처가 권장됩니다.</td></tr>
+                <tr><td><span class="var-name mono">g_dac_mode</span><span class="unit">Flash runtime 설정</span></td><td><b>기본 external 8562</b></td><td>두 PI 출력을 내부 DAC1 또는 외장 DAC8562로 보낼지 선택합니다.</td><td class="impact">출력 극성과 전압 범위가 다릅니다. 모드를 바꾸기 전에 배선과 허용 전압을 확인해야 합니다.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card variable-group" data-group="runtime">
+          <div class="group-head"><div><h3>스캔 사이에 유지되는 제어 상태</h3><p>현재 락 상태와 과거 오차의 기억입니다. 이 값 때문에 같은 입력이라도 이전 상태에 따라 출력이 달라질 수 있습니다.</p></div><span class="badge">runtime state</span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>변수</th><th>초기값·형식</th><th>역할</th><th>언제 변하는가</th></tr></thead>
+              <tbody>
+                <tr><td><span class="var-name mono">g_bump_lock_enable</span><span class="unit">static volatile bool</span></td><td><b>false</b></td><td>PI 연산과 DAC 제어를 허용하는 주 스위치입니다.</td><td class="impact">PE4 EXTI 스위치 또는 CLI로 바뀝니다. false이면 매 스캔 적분값을 0으로 만들고 기본 오프셋을 출력합니다.</td></tr>
+                <tr><td><span class="var-name mono">g_cavity_integral</span><span class="unit">static float</span></td><td><b>0.0</b><span class="unit">누적 sample-index error</span></td><td>cavity 오차를 매 10 ms 스캔마다 누적한 기억입니다.</td><td class="impact">유효 피크가 있고 lock이 켜졌을 때 증가합니다. 피크가 없으면 그대로 유지되고, lock off이면 0으로 리셋됩니다.</td></tr>
+                <tr><td><span class="var-name mono">g_laser_integral</span><span class="unit">static float</span></td><td><b>0.0</b><span class="unit">누적 ratio error</span></td><td>laser 비율 오차를 매 스캔마다 누적한 기억입니다.</td><td class="impact">cavity 적분값과 같은 상태 규칙을 따르지만 물리 단위는 다릅니다.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card variable-group" data-group="result">
+          <div class="group-head"><div><h3>최신 결과와 상태 전달</h3><p>메인 루프에서 계산한 최신 결과를 CLI나 통신 코드가 읽을 수 있도록 보관합니다.</p></div><span class="badge">result</span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>변수</th><th>초기값·형식</th><th>역할</th><th>읽을 때 주의</th></tr></thead>
+              <tbody>
+                <tr><td><span class="var-name mono">g_last_result</span><span class="unit">stcl_scan_result_t</span></td><td><b>{0}</b></td><td>6개 피크 위치, R 값, DAC 출력, lock 상태, valid 비트와 scan 번호를 한 묶음으로 저장합니다.</td><td class="impact"><code>stclProcessScan()</code>, CLI, 통신 태스크가 현재 모두 메인 루프에서 순차 실행되므로 <code>stclGetLastResult()</code>는 구조체를 직접 복사합니다.</td></tr>
+                <tr><td><span class="var-name mono">g_result_ready</span><span class="unit">static bool</span></td><td><b>false</b></td><td>최소 한 번이라도 스캔 결과가 만들어졌는지 나타냅니다.</td><td class="impact"><span class="warn">“새 결과가 아직 안 읽혔다”는 뜻이 아닙니다.</span> 첫 스캔 뒤 true가 되고 getter가 읽어도 false로 돌아가지 않습니다.</td></tr>
+                <tr><td><span class="var-name mono">g_scan_seq</span><span class="unit">static uint32_t</span></td><td><b>0</b><span class="unit">스캔 번호</span></td><td>DMA 스캔 완료마다 1씩 증가하여 결과의 시간 순서를 확인하게 합니다.</td><td class="impact">약 100 scans/s라면 uint32 오버플로는 약 497일 후이며, 자연스럽게 0으로 순환합니다.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
       </div>
-    </div>
+    </section>
 
-    <div class="step">
-      <div class="num">3</div>
-      <div class="body">
-        <b>ADC가 살아있는지 짧게 확인</b>
-        <p>100,000개를 다 뿌리면 눈으로 못 보니, 스캔마다 앞부분 16개만 찍어봅니다:</p>
-        <pre><span class="c1">&gt; adc run</span>
--------------------------
-[ 0] 812
-[ 1] 809
-[ 2] 815
-   ...
-<span class="c1">(Ctrl+C로 중단)</span></pre>
+    <section id="pi">
+      <h2>PI 변수는 “현재 오차 + 과거 오차의 기억”입니다</h2>
+      <div class="pi-layout">
+        <article class="card formula">
+          <h3>스캔 한 번마다 실행되는 계산</h3>
+          <div class="formula-line mono">error = reference − measurement</div>
+          <div class="formula-line mono">integral = clamp(integral + error, ±5000)</div>
+          <div class="formula-line mono">control = Kp × error + Ki × integral</div>
+          <div class="formula-line mono">output = clamp(offset + control, ±10000 mV)</div>
+          <p class="muted">cavity 측정값은 M1의 절대 sample index이고, laser 측정값은 up/down을 평균한 <span class="mono">R_final</span>입니다.</p>
+        </article>
+        <article class="card state-map">
+          <h3>락 상태에 따른 적분·출력 동작</h3>
+          <div class="state-row"><div class="state-key">Lock OFF</div><p>두 integral을 0으로 리셋하고 두 DAC에 기본 offset을 출력합니다.</p></div>
+          <div class="state-row"><div class="state-key">Lock ON<br>피크 있음</div><p>오차 계산 → 적분 누적 → PI 계산 → 출력 제한 → DAC 전송을 수행합니다.</p></div>
+          <div class="state-row"><div class="state-key">Lock ON<br>피크 없음</div><p>직전 DAC 출력을 유지하고 integral도 건드리지 않습니다. 순간적인 피크 누락으로 제어 상태가 무너지지 않습니다.</p></div>
+        </article>
       </div>
-    </div>
-
-    <div class="step">
-      <div class="num">4</div>
-      <div class="body">
-        <b>현재 락 상태 확인</b>
-        <pre><span class="c1">&gt; stcl status</span>
-lock    : OFF
-dacmode : external
-gains   : cavity(Kp=1.0000 Ki=0.0100) laser(Kp=1.0000 Ki=0.0100)
-ref     : cavity=0.0000 laser=0.0000
-scan #128 : R_up=0.4312 R_dn=0.4289 R_final=0.4301 cavity_out=0.0mV laser_out=0.0mV peaks=0x3F</pre>
-        <p class="dim"><code>peaks=0x3F</code>는 6개 피크(M1,S,M2 × up/down)가 전부 잡혔다는 뜻입니다. 이보다 작으면 임계값이나 신호 크기를 점검하세요.</p>
+      <div class="callouts">
+        <article class="card callout">
+          <h3>Ki에는 시간 간격이 직접 들어가지 않습니다</h3>
+          <p><code>integral += error</code>이므로 현재 Ki는 “스캔 1회당” 이득입니다. 스캔 주파수를 100 Hz에서 바꾸면 같은 동특성을 유지하도록 Ki도 반비례해서 다시 조정해야 합니다.</p>
+        </article>
+        <article class="card callout danger">
+          <h3>두 제어 루프의 단위가 서로 다릅니다</h3>
+          <p>cavity 오차는 sample index, laser 오차는 무차원 비율입니다. 따라서 Kp/Ki와 anti-windup 한계는 두 루프를 각각 독립적으로 튜닝하는 것이 안전합니다.</p>
+        </article>
       </div>
-    </div>
+    </section>
 
-    <div class="step">
-      <div class="num">5</div>
-      <div class="body">
-        <b>목표값·게인 맞추고 락 켜기</b>
-        <pre><span class="c1">&gt; stcl ref 210000 0.43</span>       <span class="c1"># cavity_ref, laser_ref</span>
-<span class="c1">&gt; stcl gains 1.2 0.02 0.8 0.015</span>  <span class="c1"># cavity_kp cavity_ki laser_kp laser_ki</span>
-<span class="c1">&gt; stcl lock on</span></pre>
-        <p>물리 스위치(PE4)를 눌러도 같은 동작을 합니다. 값은 인자 없이 명령만 치면(<code>stcl gains</code>, <code>stcl ref</code>) 현재 값을 다시 보여줍니다.</p>
-      </div>
-    </div>
+    <section id="tuning">
+      <h2>처음 튜닝하는 사람이 따라갈 순서</h2>
+      <ol class="tuning-list">
+        <li><div><b>먼저 락을 끄고 원시 파형을 확인합니다.</b><p><code>adc run</code>으로 베이스라인, 가장 작은 피크 높이, 피크 폭과 피크 간격을 측정합니다.</p></div></li>
+        <li><div><b><code>g_threshold</code>를 정합니다.</b><p>노이즈 최고점보다는 충분히 높고, 정상 피크 중 가장 낮은 피크보다는 낮게 둡니다.</p></div></li>
+        <li><div><b>Stride와 ROI가 피크 형상에 맞는지 확인합니다.</b><p>가장 좁은 피크에도 stride 샘플이 최소 하나 걸려야 하며, ROI는 정점을 포함하되 이웃 피크를 함께 삼키지 않아야 합니다.</p></div></li>
+        <li><div><b>정상 스캔 위치를 reference로 저장합니다.</b><p>lock OFF에서 <code>stcl ref capture</code>를 실행하면 유효한 양방향 스캔 10회의 cavity 위치와 R_final을 평균해 Flash에 저장합니다.</p></div></li>
+        <li><div><b>Kp부터 작게 올리고 마지막에 Ki를 추가합니다.</b><p>출력 포화와 진동을 확인하면서 cavity와 laser 루프를 한 번에 하나씩 조정합니다.</p></div></li>
+        <li><div><b>상태와 유효 피크를 계속 확인합니다.</b><p><code>peaks_valid == 0x3F</code>가 여섯 피크 모두 유효함을 뜻합니다. 유효하지 않으면 PI 이득보다 피크 탐색을 먼저 고칩니다.</p></div></li>
+      </ol>
+      <div class="code-block" aria-label="관련 CLI 명령">adc run
+stcl status
+stcl threshold 500
+stcl search 8 833 4
+stcl ref capture
+stcl gains &lt;cavity_kp&gt; &lt;cavity_ki&gt; &lt;laser_kp&gt; &lt;laser_ki&gt;
+stcl config save | load | defaults
+stcl lock on | off
+stcl DACmode internal | external</div>
+    </section>
 
-    <div class="callout">
-      <b>USB(UART2)는 언제 쓰나요?</b> — CLI가 아니라, 추후 만들 PC 프로그램이 이진 프로토콜(STX/CRC16/ETX 프레임)로 게인·기준값을 읽고 쓰고, 100Hz로 락 상태를 스트리밍 받는 통로입니다. 지금 당장 손으로 만질 일은 없습니다.
-    </div>
-  </section>
+    <section id="context">
+      <h2>프로젝트 사용·비교·환경 보정</h2>
+      <p class="section-lead">기존 일반 가이드의 설치·하드웨어 연결·아두이노 비교·환경 보정 내용을 현재 펌웨어 구조와 수치에 맞춰 이 섹션으로 통합했습니다.</p>
 
-  <section id="compare">
-    <div class="section-head"><span class="section-num">5</span><h2 class="section-title">아두이노 예제 · 논문과 비교</h2></div>
-    <p class="section-lede"><code>CM7/example/</code>의 아두이노(SAM3X8E) 코드와 그 근거 논문<a href="#ref1">[1]</a>은 이 프로젝트의 출발점입니다. 원리는 그대로 가져오고, 정밀도가 필요한 부분만 STM32H747의 여유 있는 성능을 살려 더 정교하게 다시 만들었습니다.</p>
+      <details open>
+        <summary>실행 문맥과 10 ms 처리 마감시간</summary>
+        <div class="details-body">
+          <p>DMA1 Stream1 완료 ISR의 일은 완료된 M0/M1 버퍼 번호를 게시하는 것뿐입니다. D-Cache 무효화, debug snapshot 복사, 피크 검출, 피팅, PI 계산과 DAC 출력은 <code>apMain()</code>이 반복 호출하는 <code>adcTask()</code>에서 수행됩니다.</p>
+          <div class="output-map">
+            <div class="output-row"><b>안전 시간</b><p>완료 버퍼는 DMA가 반대 버퍼를 채우는 동안만 안전합니다. 현재 한 버퍼 주기는 10.00008 ms이므로 그 전에 계산이 끝나야 합니다.</p></div>
+            <div class="output-row"><b>덮어쓰기</b><p>메인이 완료 통지를 제때 가져가지 못하면 오래된 통지는 폐기하고 가장 최근의 안전한 버퍼만 유지합니다.</p></div>
+            <div class="output-row"><b>진단</b><p><code>adc status</code>의 <span class="mono">main drops/deadline</span>가 모두 0이고 <span class="mono">main process max</span>가 10,000 µs보다 충분히 작아야 합니다.</p></div>
+          </div>
+          <div class="code-block" aria-label="ADC 메인 루프 상태 진단 예시">&gt; adc status
+main drops/deadline: 0 / 0
+main process us  : last=&lt;측정값&gt; max=&lt;측정값&gt; (budget=10000)</div>
+          <p><span class="warn">주의:</span> 새 CLI 명령이나 통신 코드를 추가할 때 메인 루프를 10 ms 이상 막지 마십시오. <code>adc run</code>은 출력 대기와 각 샘플 전송 사이에도 <code>adcTask()</code>를 호출하도록 구성되어 있습니다.</p>
+        </div>
+      </details>
 
-    <div class="two-col">
-      <div class="compare-card same">
-        <h4>동일하게 가져온 것</h4>
-        <ul>
-          <li>M-S-M' 세 피크의 <b>시간 비율</b>로 레이저를 락 — 스캔 속도에 무관한 원리 그대로</li>
-          <li>M1 피크 절대 시각으로 캐비티(PZT) 드리프트 보정</li>
-          <li>PI(비례-적분) 피드백 제어</li>
-          <li>물리 스위치로 락 on/off 토글</li>
-          <li>스캔 트리거에 맞춰 주기적으로(사이클마다 1회) 계산</li>
-        </ul>
-      </div>
-      <div class="compare-card diff">
-        <h4>다르게 만든 것</h4>
-        <ul>
-          <li>피크 위치를 <b>더 정밀한 방법</b>(로렌츠 피팅)으로 계산</li>
-          <li>스캔 전체를 통째로 캡처해서, 소프트웨어로 훨씬 여유 있게 탐색</li>
-          <li>삼각파로 스캔해 <b>양방향 평균</b>을 냄</li>
-          <li>게인·목표값을 <b>재컴파일 없이</b> 실시간으로 조정</li>
-          <li>PC와 정식 프로토콜(양방향)로 통신</li>
-        </ul>
-      </div>
-    </div>
+      <details>
+        <summary>처음 실행하는 순서와 CLI</summary>
+        <div class="details-body">
+          <ol>
+            <li><code>CM7</code>에서 <span class="mono">cmake --preset Debug</span>, <span class="mono">cmake --build --preset Debug</span>로 빌드합니다.</li>
+            <li>USART1 디버그 포트에 115200 baud, 8N1로 연결합니다.</li>
+            <li><code>adc status</code>로 실제 ADC·TIM2 클록, 통합 샘플링률과 메인 처리 시간을 확인합니다.</li>
+            <li><code>adc run</code>으로 앞 100개 샘플과 120 ns 시간축을 확인합니다.</li>
+            <li><code>stcl status</code>에서 <span class="mono">peaks=0x3F</span>인지 확인한 뒤 <code>stcl ref capture</code>로 10회 평균 reference를 저장하고 gain을 정한 다음 마지막에 lock을 켭니다.</li>
+          </ol>
+          <div class="code-block" aria-label="STCL 설정 예시">adc status
+adc run
+stcl status
+stcl threshold 500
+stcl search 8 833 4
+stcl ref capture
+stcl gains &lt;cavity_kp&gt; &lt;cavity_ki&gt; &lt;laser_kp&gt; &lt;laser_ki&gt;
+stcl config save
+stcl lock on</div>
+          <p><code>peaks=0x3F</code>는 up/down의 M1·S·M2 여섯 피크가 모두 검출됐다는 뜻입니다. 이 값이 아니면 PI 이득을 올리기 전에 신호 레벨, threshold, ROI를 먼저 점검합니다.</p>
+        </div>
+      </details>
 
-    <div class="tbl-wrap">
-      <table>
-        <thead><tr><th>항목</th><th>아두이노(SAM3X8E) / 논문</th><th>이 프로젝트(STM32H747)</th></tr></thead>
-        <tbody>
-          <tr><td>ADC 방식</td><td>1 MSPS, 임계값 비교기 인터럽트로 피크 근처(~125점)만 캡처</td><td>10 MSPS, 스캔 전체(100,000점) 완전 캡처</td></tr>
-          <tr><td>피크 위치 계산</td><td>5점 Savitzky-Golay 미분 + 선형보간(제로크로싱)</td><td>9점 역수 로렌츠 이차 피팅 — 실제 공진 선폭 모델을 반영해 더 정밀</td></tr>
-          <tr><td>스캔 파형</td><td>톱니파 — 스캔당 M-S-M' 1세트</td><td>삼각파 — 상승/하강 각각 측정해 평균 (사양서가 명시적으로 요구)</td></tr>
-          <tr><td>PI 제어 방식</td><td>속도형(incremental) — 포화 시 이번 증분을 그냥 버림</td><td>위치형(position-form) — 적분항을 별도로 두고 ±5000으로 명시적 클램프</td></tr>
-          <tr><td>DAC 반영 시점</td><td>계산 후 <b>다음 스캔 트리거</b>까지 대기</td><td>계산 즉시 반영</td></tr>
-          <tr><td>게인 튜닝</td><td>코드에 하드코딩, 재컴파일 필요 (스위치 누르면 고정값으로 리셋됨)</td><td>CLI/UART로 실시간 조회·변경, 재부팅 불필요</td></tr>
-          <tr><td>PC 통신</td><td>Serial CSV 단방향 출력만</td><td>STX/CRC16/ETX 프레임 기반 양방향 프로토콜(설정 읽기·쓰기 + 100Hz 스트리밍) + 별도 CLI</td></tr>
-          <tr><td>출력단</td><td>SAM3X8E 내장 DAC 2채널</td><td>내부 DAC(0~3.3V) / 외장 DAC8562(±10V) 중 UART로 선택</td></tr>
-          <tr><td>슬레이브 설정값 스텝 스캔</td><td>있음 (PB14 트리거로 설정값 자동 점프)</td><td>이번 구현 범위 밖 — 미포함</td></tr>
-          <tr><td>온습도 환경 보정</td><td>논문에 방법론만 기술(Ciddor 굴절률 식) — 예제 코드엔 없음</td><td><a href="#compensation">포함</a> — <code>compensation</code> 모듈로 직접 구현</td></tr>
-        </tbody>
-      </table>
-    </div>
+      <details>
+        <summary>DAC 두 채널의 물리적 목적지와 전압 확인</summary>
+        <div class="details-body">
+          <div class="concept-layout">
+            <article>
+              <h3>Cavity 채널 A</h3>
+              <p>기준 레이저 M1의 절대 위치를 유지하기 위한 출력입니다. transfer cavity PZT 또는 SA201 DC offset 입력처럼 캐비티 길이를 미세 조정하는 지점에 연결합니다.</p>
+            </article>
+            <article>
+              <h3>Laser 채널 B</h3>
+              <p><span class="mono">R_final</span>을 유지하기 위한 출력입니다. Ti:Sapphire 컨트롤러의 RESN SLOW/FAST EXT INPUT 등 제조사가 허용한 외부 제어 입력에 연결합니다.</p>
+            </article>
+          </div>
+          <p><span class="warn">연결 전 확인:</span> 내부 DAC 경로는 드라이버에서 0…3.3 V로 제한되고 외장 DAC8562 경로는 ±10 V를 대상으로 합니다. 레이저·PZT 컨트롤러 매뉴얼에서 입력 범위, 극성, 임피던스와 접지 방식을 확인한 뒤 출력 limit과 offset을 정해야 합니다. 장비의 ‘PZT output’은 제어 입력이 아닐 수 있으므로 포트 이름만 보고 DAC를 연결하면 안 됩니다.</p>
+        </div>
+      </details>
 
-    <div class="callout">
-      <b>속도형 vs 위치형 PI, 뭐가 다른가요?</b> — 속도형(아두이노)은 매 주기 "출력을 얼마나 바꿀지(Δ)"만 계산해 이전 출력에 더합니다(<code>출력 += Δ</code>) — 적분값을 따로 저장하지 않고, 출력 자체가 곧 누적된 적분입니다. 위치형(이 프로젝트)은 오차의 누적값(<code>error_integral</code>)을 별도 변수로 두고 매번 <code>출력 = Kp×오차 + Ki×적분값</code>을 통째로 다시 계산합니다. 수학적으로는 거의 같지만, 위치형은 적분 상태를 직접 들여다보고 클램프·리셋하기 쉬워서 "락을 끄면 적분을 0으로 리셋" 같은 동작이 단순해집니다 — 사양서가 <code>error_integral</code>을 명시적으로 요구한 이유이기도 합니다.
-    </div>
+      <details>
+        <summary>아두이노·논문 구현과 현재 STM32H747 구현 비교</summary>
+        <div class="details-body table-wrap">
+          <table>
+            <thead><tr><th>항목</th><th>아두이노(SAM3X8E) / 참고 구현</th><th>현재 STM32H747 코드</th></tr></thead>
+            <tbody>
+              <tr><td>ADC 취득</td><td>약 1 MSPS에서 피크 주변 일부만 캡처</td><td>ADC1+ADC2 dual interleaved 8.333 MSPS, 10.00008 ms 전체 83,334 samples 캡처</td></tr>
+              <tr><td>DMA 완료 처리</td><td>인터럽트 중심 처리</td><td>ISR은 버퍼 번호만 게시하고 알고리즘은 메인 루프에서 실행</td></tr>
+              <tr><td>피크 위치</td><td>5점 Savitzky–Golay 미분과 선형 보간</td><td>Stride+ROI 검출 후 설정 가능한 홀수 점 역수 로렌츠 2차 피팅(기본 9점)</td></tr>
+              <tr><td>스캔 파형</td><td>톱니파 한 방향 측정</td><td>삼각파 up/down을 각각 측정해 비율 평균</td></tr>
+              <tr><td>PI 형태</td><td>출력 증분을 누적하는 속도형</td><td>적분 상태를 별도로 보관하고 clamp하는 위치형</td></tr>
+              <tr><td>설정</td><td>주로 코드 상수, 재컴파일 필요</td><td>탐색 폭, threshold, reference, gain, DAC mode를 CLI/API로 변경하고 CRC32 Flash 레코드로 유지. lock은 안전상 매 부팅 OFF</td></tr>
+              <tr><td>환경 보정</td><td>논문에서 방법을 언급</td><td><code>compensation</code> 모듈이 laser reference correction을 계산</td></tr>
+            </tbody>
+          </table>
+          <p>공통 원리는 M1–S–M2 피크의 상대 비율로 레이저를 안정화하고 M1의 절대 위치로 캐비티 드리프트를 제어하는 것입니다. 현재 구현은 더 큰 RAM과 연산 성능을 활용해 전체 파형과 양방향 스캔을 처리합니다.</p>
+        </div>
+      </details>
 
-    <div class="callout">
-      <b>솔직한 트레이드오프</b> — 아두이노 쪽은 ADC 인터럽트만으로 필요한 부분만 잘라서 RAM을 아꼈고, 이 프로젝트는 STM32H747의 넉넉한 SRAM/연산력을 믿고 스캔 전체를 캡처해서 알고리즘을 더 단순하고 견고하게 만들었습니다. 정답이 하나는 아니고, 마이크로컨트롤러가 다르면 합리적인 설계도 달라집니다.
-    </div>
-  </section>
+      <details>
+        <summary>온도·기압·습도에 따른 공기 굴절률 보정</summary>
+        <div class="details-body">
+          <p>공기 중 캐비티의 광학 길이는 <span class="mono">n(λ) × L</span>입니다. 공기 굴절률이 두 레이저 파장에서 완전히 같은 비율로 변하면 피크 비율에서 상쇄되지만, 파장별 분산 차이는 <span class="mono">R_final</span>의 기준점을 미세하게 이동시킵니다.</p>
+          <p><code>compensation</code> 모듈은 기준 환경과 현재 환경의 파장별 굴절률 차이를 계산하고, 보정이 켜져 있으면 <code>compGetReferenceCorrection()</code> 값을 <code>laser_ref</code>에 더합니다. 보드가 환경을 자동 측정하는 것은 아니므로 CLI 또는 추후 PC 프로그램에서 센서 값을 공급해야 합니다.</p>
+          <div class="code-block" aria-label="환경 보정 설정 예시">comp wavelengths 780 798
+comp env 21.4 101100 38
+comp baseline
+comp scale 1.0
+comp on
+comp status</div>
+          <p><span class="warn">캘리브레이션:</span> <code>scale</code>은 실제 캐비티 모드와 광학 구성에 의존하므로 실험으로 결정해야 합니다. 환경 보정은 올바른 센서 값과 기준점이 확보된 뒤 켜십시오.</p>
+        </div>
+      </details>
+    </section>
+  </main>
 
-  <section id="compensation">
-    <div class="section-head"><span class="section-num">6</span><h2 class="section-title">온습도 환경 보정 (신규)</h2></div>
-    <p class="section-lede">논문<a href="#ref1">[1]</a> Sec. V.C가 언급만 하고 수식은 공개하지 않은 기능입니다. <code>App/hw/src/stcl/compensation/</code>에 직접 구현했습니다.</p>
-
-    <h3 class="sub-title">왜 온습도가 락 지점을 흔드는가</h3>
-    <p>공진기가 진공이 아니라 실험실 공기 중에 노출돼 있다면, 실제 광학 경로 길이는 <code>n(λ)×L</code>입니다(L=거울 간 물리적 간격, n=공기 굴절률). 온도·기압·습도가 바뀌면 n이 바뀌어 공진 조건 자체가 흔들립니다.</p>
-    <p>그런데 <b>n이 두 레이저 파장에서 똑같이 바뀐다면 R 비율에는 전혀 영향이 없습니다</b> — M1, S, M2 세 피크가 전부 같은 비율로 밀리기 때문입니다. 문제가 되는 건 <b>파장에 따른 굴절률 차이(분산, dispersion)</b>, 즉 <code>n(λ<sub>slave</sub>) − n(λ<sub>master</sub>)</code>가 온습도에 따라 미세하게 드리프트하는 부분뿐입니다. 이 모듈은 그 분산 드리프트만 계산해서 <code>laser_ref</code>에 보정값으로 더합니다.</p>
-
-    <h3 class="sub-title">계산 방법</h3>
-    <ul>
-      <li>Ciddor(1996) 공식의 핵심 분산항(건조공기 Edlén형 분산식 + CO<sub>2</sub> 보정 + 수증기 분산식)을 그대로 사용해 <code>n(λ, T, P, RH)</code>를 계산합니다.</li>
-      <li>실제 Ciddor 식이 쓰는 압축인자(compressibility factor) 보정은 <b>이상기체 근사</b>로 단순화했습니다 — 일반 실험실 조건(20~30°C, 1기압 부근)에서 오차는 굴절률 기준 약 10<sup>-7</sup> 미만으로 이 용도엔 무시할 수준이지만, <b>계측 수준 정밀도가 필요하면</b> <a href="https://emtoolbox.nist.gov/Wavelength/Ciddor.asp" target="_blank" rel="noopener">NIST 온라인 계산기</a>와 대조해 검증하세요.</li>
-      <li>기준(baseline) 환경과 현재 환경 각각에서 분산을 계산해 그 차이에 사용자가 정한 <code>scale</code> 계수를 곱한 값을 보정값으로 씁니다. <code>scale</code>은 여러분 공진기의 모드 번호(N<sub>master</sub>, N<sub>slave</sub>)에 좌우되는 값이라 <b>실험적으로 캘리브레이션</b>해야 합니다 — 파장만으로는 계산할 수 없습니다.</li>
-    </ul>
-
-    <div class="callout">
-      <b>센서는 없습니다</b> — 이 보드엔 온습도 센서가 없어서, 현재 환경 값은 사람이 실험실 온습도계를 보고 CLI로 직접 입력하거나, 나중에 PC 프로그램이 외부 센서를 읽어 UART로 넣어줘야 합니다. 자동으로 측정되지 않습니다.
-    </div>
-
-    <h3 class="sub-title">사용 방법</h3>
-    <pre><span class="c1">&gt; comp wavelengths 780 798</span>        <span class="c1"># master, slave 파장(nm)</span>
-<span class="c1">&gt; comp env 21.4 101100 38</span>          <span class="c1"># 현재 온도(C), 기압(Pa), 상대습도(%)</span>
-<span class="c1">&gt; comp baseline</span>                   <span class="c1"># 지금 값을 기준점으로 저장</span>
-<span class="c1">&gt; comp scale 1.0</span>                  <span class="c1"># 캘리브레이션 계수 (실험으로 조정)</span>
-<span class="c1">&gt; comp on</span>
-<span class="c1">&gt; comp</span>
-comp     : ON
-wavelen  : master=780.00nm slave=798.00nm co2=450.0ppm scale=1
-env now  : T=21.40C P=101100.0Pa RH=38.0%
-baseline : T=21.40C P=101100.0Pa RH=38.0%
-n(master)=1.000268229  n(slave)=1.000268111  correction=0</pre>
-    <p class="dim">이후 온습도가 바뀌면 <code>comp env</code>로 새 값을 넣어줄 때마다 <code>correction</code>이 갱신되고, <code>comp on</code> 상태면 이 값이 자동으로 <code>laser_ref</code>에 더해집니다.</p>
-  </section>
-
-  <footer id="ref1">
-    <b>참고 자료</b> &nbsp;[1] Subhankar et al., "Microcontroller based scanning transfer cavity lock for long-term laser stabilization," <span class="mono">arXiv:1810.07256</span> (2018) · <code>CM7/example/arduino example.c</code> · <code>CM7/prompts.md</code>(원본 사양서) · <a href="https://github.com/JQIamo/Scanning-Transfer-Cavity-Lock" target="_blank" rel="noopener">JQIamo/Scanning-Transfer-Cavity-Lock</a>(SA201 하드웨어 참고)
+  <footer class="wrap">
+    기준 코드: <span class="mono">CM7/App/hw/src/stcl/stcl.c</span> · 통합 샘플 간격: 120 ns · 한 버퍼: 83,334 samples
   </footer>
 
-</div>
+  <script>
+    (() => {
+      const buttons = Array.from(document.querySelectorAll('.filter-btn'));
+      const groups = Array.from(document.querySelectorAll('.variable-group'));
+
+      buttons.forEach((button) => {
+        button.addEventListener('click', () => {
+          const selected = button.dataset.filter;
+          buttons.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+          groups.forEach((group) => {
+            group.hidden = selected !== 'all' && group.dataset.group !== selected;
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

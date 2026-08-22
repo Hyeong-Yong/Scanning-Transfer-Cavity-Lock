@@ -13,7 +13,6 @@ void apInit(void)
 
   //stclUartOpen(115200);
   timStart();
-  stclStart();
 }
 
 void apMain(void)
@@ -24,6 +23,12 @@ void apMain(void)
   pre_time = millis();
   while(1)
   {
+    /* Keep the DMA ISR short: completed ADC buffers are processed here. This
+     * task must run at least once within each 10.00008 ms DMA buffer period. */
+    adcTask();
+    /* Persists dirty STCL settings only while lock/reference capture is idle;
+     * flash erase/program is intentionally kept out of ADC/DMA callbacks. */
+    stclTask();
 
     if (millis()-pre_time >= 500)
     {

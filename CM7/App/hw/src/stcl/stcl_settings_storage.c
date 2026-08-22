@@ -1,0 +1,128 @@
+/*
+ * stcl_settings_storage.c
+ *
+ * One versioned settings record occupies the CM7 bank-1 sector reserved by
+ * stm32h747xx_flash_CM7.ld. A torn erase/program operation is detected by the
+ * magic/version/length checks and CRC-32; the caller then uses safe defaults.
+ */
+
+#include "stcl_settings_storage.h"
+#include <stddef.h>
+
+#ifdef _USE_HW_STCL
+#include "flash.h"
+
+#define STCL_SETTINGS_MAGIC    0x4C435453UL  /* "STCL" in little-endian */
+#define STCL_SETTINGS_VERSION  1U
+
+extern uint8_t __stcl_settings_start__;
+extern uint8_t __stcl_settings_end__;
+
+typedef struct
+{
+  uint32_t magic;
+  uint16_t version;
+  uint16_t record_size;
+  stcl_settings_t settings;
+  uint32_t crc32;
+} stcl_settings_record_t;
+
+_Static_assert(sizeof(stcl_settings_t) == 40U,
+               "Bump STCL_SETTINGS_VERSION when the persisted payload changes");
+_Static_assert(sizeof(stcl_settings_record_t) == 52U,
+               "Unexpected settings-record padding");
+
+static uint32_t stclSettingsCrc32(const uint8_t *data, uint32_t length)
+{
+  uint32_t crc = 0xFFFFFFFFUL;
+
+  for (uint32_t i = 0U; i < length; i++)
+  {
+    crc ^= data[i];
+    for (uint32_t bit = 0U; bit < 8U; bit++)
+    {
+      uint32_t mask = 0U - (crc & 1U);
+      crc = (crc >> 1U) ^ (0xEDB88320UL & mask);
+    }
+  }
+
+  return ~crc;
+}
+
+static uint32_t stclSettingsAddress(void)
+{
+  return (uint32_t)(uintptr_t)&__stcl_settings_start__;
+}
+
+static uint32_t stclSettingsSectorLength(void)
+{
+  return (uint32_t)((uintptr_t)&__stcl_settings_end__ -
+                    (uintptr_t)&__stcl_settings_start__);
+}
+
+bool stclSettingsStorageLoad(stcl_settings_t *settings)
+{
+  if (settings == NULL)
+  {
+    return false;
+  }
+
+  stcl_settings_record_t record;
+  if (!flashRead(stclSettingsAddress(), (uint8_t *)&record, sizeof(record)))
+  {
+    return false;
+  }
+
+  if (record.magic != STCL_SETTINGS_MAGIC ||
+      record.version != STCL_SETTINGS_VERSION ||
+      record.record_size != sizeof(record))
+  {
+    return false;
+  }
+
+  uint32_t expected_crc = stclSettingsCrc32((const uint8_t *)&record,
+                                             offsetof(stcl_settings_record_t, crc32));
+  if (record.crc32 != expected_crc)
+  {
+    return false;
+  }
+
+  *settings = record.settings;
+  return true;
+}
+
+bool stclSettingsStorageSave(const stcl_settings_t *settings)
+{
+  if (settings == NULL || stclSettingsSectorLength() != FLASH_SECTOR_SIZE)
+  {
+    return false;
+  }
+
+  stcl_settings_record_t record = {0};
+  record.magic = STCL_SETTINGS_MAGIC;
+  record.version = STCL_SETTINGS_VERSION;
+  record.record_size = (uint16_t)sizeof(record);
+  record.settings = *settings;
+  record.crc32 = stclSettingsCrc32((const uint8_t *)&record,
+                                    offsetof(stcl_settings_record_t, crc32));
+
+  uint32_t address = stclSettingsAddress();
+  if (!flashErase(address, stclSettingsSectorLength()))
+  {
+    return false;
+  }
+  if (!flashWrite(address, (const uint8_t *)&record, sizeof(record)))
+  {
+    return false;
+  }
+
+  stcl_settings_record_t verify;
+  if (!flashRead(address, (uint8_t *)&verify, sizeof(verify)))
+  {
+    return false;
+  }
+
+  return memcmp(&record, &verify, sizeof(record)) == 0;
+}
+
+#endif
