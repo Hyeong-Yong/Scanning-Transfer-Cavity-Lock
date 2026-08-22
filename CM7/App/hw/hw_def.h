@@ -16,7 +16,7 @@
 #define _USE_HW_ADC
 
 #define _USE_HW_STCL
-#define      HW_STCL_SCAN_BUF_SIZE      100000  /* 10 MSPS * 10 ms scan period, ADC1/ADC2 dual-interleaved samples */
+#define      HW_STCL_SCAN_BUF_SIZE       83334  /* 10.00008 ms at 8.333333 MSPS; 41,667 packed DMA words */
 #define      HW_STCL_UART_PKT_BUF_MAX   64
 
 #define _USE_HW_DAC

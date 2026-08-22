@@ -13,12 +13,6 @@ extern DMA_HandleTypeDef hdma_adc1;
  * DMA target (M0AR/M1AR). Hardware atomically swaps the active target the
  * instant one buffer's transfer completes -- no software gap.
  *
- * A single combined circular buffer (process one half while DMA fills the
- * other) is NOT possible here: DMA1/DMA2 stream NDTR is only 16 bits wide, so
- * one transfer is capped at 65,535 words -- and one scan alone is already
- * ADC_SCAN_BUF_SIZE/2 = 50,000 words, leaving no room to combine two full
- * scans into a single transfer's Length.
- *
  * HAL_ADCEx_MultiModeStart_DMA() cannot be used for this: it always clears the
  * DBM bit internally (see DMA_SetConfig() in stm32h7xx_hal_dma.c). Instead:
  *  - HAL_ADC_Start() is dual-mode aware on its own (no DMA involved): called
@@ -30,11 +24,9 @@ extern DMA_HandleTypeDef hdma_adc1;
  *    the ADC common CDR register (packed ADC1+ADC2 dual-interleaved data)
  *    into the two buffers.
  *
- * HAL_DMA_IRQHandler()'s DBM transfer-complete handling fires
- * hdma->XferM1CpltCallback when M0's transfer just finished (DMA has moved on
- * to M1), and hdma->XferCpltCallback when M1's transfer just finished (DMA has
- * moved back to M0) -- the callback names are a half-cycle "behind" which
- * buffer they report on; mapped explicitly below instead of relied on by name. */
+ * HAL's DBM callbacks identify the memory target whose transfer completed:
+ * XferCpltCallback is M0 and XferM1CpltCallback is M1. Processing the opposite
+ * target would read and invalidate the buffer that DMA is actively writing. */
 #define ADC_DMA_WORDS   (ADC_SCAN_BUF_SIZE / 2)   /* one scan, in 32-bit CDR words */
 
 __attribute__((section(".dma_buffer"), aligned(32)))
@@ -45,17 +37,72 @@ static uint16_t adc_buf_1[ADC_SCAN_BUF_SIZE];
 static bool is_init = false;
 
 /* CLI debug capture: a short snapshot of raw samples from the start of one
- * scan, for eyeballing over the terminal -- printing all 100,000 samples per
+ * scan, for eyeballing over the terminal -- printing all 83,334 samples per
  * scan would be useless to read. Runs alongside the normal stcl pipeline
  * without disturbing it. */
-#define ADC_DEBUG_SAMPLE_COUNT   16
+#define ADC_DEBUG_SAMPLE_COUNT   100
 
 static volatile bool debug_capture_armed = false;
 static volatile bool debug_data_ready    = false;
 static uint16_t       debug_snapshot[ADC_DEBUG_SAMPLE_COUNT];
+static volatile uint32_t adc_overrun_count = 0;
 
 #ifdef _USE_HW_CLI
 static void cliADC(cli_args_t *args);
+
+static void cliADCPrintHelp(void)
+{
+  cliPrintf("adc run      - print raw samples with their time axis\n");
+  cliPrintf("adc status   - show ADC initialization status\n");
+}
+
+static uint64_t adcDebugSampleTimePs(uint32_t sample_index)
+{
+  uint64_t time_ps = ((uint64_t)(sample_index / 2UL)) * ADC_SAMPLE_PAIR_PERIOD_PS;
+
+  if ((sample_index & 1UL) != 0UL)
+  {
+    time_ps += ADC_INTERLEAVE_OFFSET_PS;
+  }
+
+  return time_ps;
+}
+
+static uint32_t adcTim2KernelClockHz(void)
+{
+  uint32_t hclk_hz = HAL_RCC_GetHCLKFreq();
+  uint32_t pclk1_hz = HAL_RCC_GetPCLK1Freq();
+  uint32_t apb1_div = READ_BIT(RCC->D2CFGR, RCC_D2CFGR_D2PPRE1);
+
+  if (READ_BIT(RCC->CFGR, RCC_CFGR_TIMPRE) == 0UL)
+  {
+    return ((apb1_div == RCC_APB1_DIV1) || (apb1_div == RCC_APB1_DIV2))
+           ? hclk_hz : (2UL * pclk1_hz);
+  }
+
+  return ((apb1_div == RCC_APB1_DIV1) ||
+          (apb1_div == RCC_APB1_DIV2) ||
+          (apb1_div == RCC_APB1_DIV4))
+         ? hclk_hz : (4UL * pclk1_hz);
+}
+
+static uint32_t adcProgrammableClockDivider(void)
+{
+  switch (hadc1.Init.ClockPrescaler)
+  {
+    case ADC_CLOCK_ASYNC_DIV1: return 1UL;
+    case ADC_CLOCK_ASYNC_DIV2: return 2UL;
+    case ADC_CLOCK_ASYNC_DIV4: return 4UL;
+    case ADC_CLOCK_ASYNC_DIV6: return 6UL;
+    case ADC_CLOCK_ASYNC_DIV8: return 8UL;
+    default: return 0UL;
+  }
+}
+
+static uint32_t adcSiliconFixedDivider(void)
+{
+  return (HAL_GetREVID() <= REV_ID_Y) ? 1UL : 2UL;
+}
 #endif
 
 static void adcProcessBuffer(uint16_t *buf)
@@ -72,15 +119,15 @@ static void adcProcessBuffer(uint16_t *buf)
   stclOnScanComplete(buf, ADC_SCAN_BUF_SIZE);
 }
 
-/* M0 (adc_buf_0) just completed -- DMA has moved on to M1 */
-static void adcDmaM1Cplt(DMA_HandleTypeDef *hdma)
+/* DMA memory target M0 (adc_buf_0) completed. */
+static void adcDmaM0Cplt(DMA_HandleTypeDef *hdma)
 {
   UNUSED(hdma);
   adcProcessBuffer(adc_buf_0);
 }
 
-/* M1 (adc_buf_1) just completed -- DMA has moved back to M0 */
-static void adcDmaM0Cplt(DMA_HandleTypeDef *hdma)
+/* DMA memory target M1 (adc_buf_1) completed. */
+static void adcDmaM1Cplt(DMA_HandleTypeDef *hdma)
 {
   UNUSED(hdma);
   adcProcessBuffer(adc_buf_1);
@@ -113,9 +160,10 @@ bool adcInit(void)
     ret = false;
   }
   __HAL_ADC_ENABLE_IT(&hadc1, ADC_IT_OVR);
+  __HAL_ADC_ENABLE_IT(&hadc2, ADC_IT_OVR);
 
-  hdma_adc1.XferM1CpltCallback     = adcDmaM1Cplt;
   hdma_adc1.XferCpltCallback       = adcDmaM0Cplt;
+  hdma_adc1.XferM1CpltCallback     = adcDmaM1Cplt;
   hdma_adc1.XferHalfCpltCallback   = NULL;
   hdma_adc1.XferM1HalfCpltCallback = NULL;
 
@@ -142,6 +190,15 @@ bool adcIsInit(void)
   return is_init;
 }
 
+void HAL_ADC_ErrorCallback(ADC_HandleTypeDef *hadc)
+{
+  if (((hadc == &hadc1) || (hadc == &hadc2)) &&
+      ((hadc->ErrorCode & HAL_ADC_ERROR_OVR) != 0UL))
+  {
+    adc_overrun_count++;
+  }
+}
+
 #ifdef _USE_HW_CLI
 void cliADC(cli_args_t *args)
 {
@@ -149,7 +206,10 @@ void cliADC(cli_args_t *args)
 
   if (args->argc == 1 && args->isStr(0, "run") == true)
   {
-    cliPrintf("ADC test: first %d raw samples of each scan (Ctrl+C to stop)\n", ADC_DEBUG_SAMPLE_COUNT);
+    cliPrintf("ADC test: first %d raw samples, %lu.%03lu MSPS (120 ns/sample) (Ctrl+C to stop)\n",
+              ADC_DEBUG_SAMPLE_COUNT,
+              (unsigned long)(ADC_EFFECTIVE_SAMPLE_RATE_HZ / 1000000UL),
+              (unsigned long)((ADC_EFFECTIVE_SAMPLE_RATE_HZ % 1000000UL) / 1000UL));
 
     while (cliKeepLoop())
     {
@@ -166,7 +226,11 @@ void cliADC(cli_args_t *args)
         cliPrintf("-------------------------\n");
         for (int i = 0; i < ADC_DEBUG_SAMPLE_COUNT; i++)
         {
-          cliPrintf("[%2d] %u\n", i, debug_snapshot[i]);
+          uint64_t sample_time_ps = adcDebugSampleTimePs((uint32_t)i);
+          cliPrintf("%5lu.%03lu   %u\n",
+                    (unsigned long)(sample_time_ps / 1000ULL),
+                    (unsigned long)(sample_time_ps % 1000ULL),
+                    debug_snapshot[i]);
         }
       }
       else
@@ -178,9 +242,39 @@ void cliADC(cli_args_t *args)
       delay(500);
     }
   }
+  else if (args->argc == 1 && args->isStr(0, "status") == true)
+  {
+    uint32_t tim2_clk_hz = adcTim2KernelClockHz();
+    uint32_t pair_rate_hz = tim2_clk_hz /
+                            ((TIM2->PSC + 1UL) * (TIM2->ARR + 1UL));
+    uint32_t adc_src_hz = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_ADC);
+    uint32_t adc_prog_div = adcProgrammableClockDivider();
+    uint32_t adc_fixed_div = adcSiliconFixedDivider();
+    uint32_t adc_actual_hz = (adc_prog_div == 0UL) ? 0UL :
+                             adc_src_hz / adc_prog_div / adc_fixed_div;
+
+    cliPrintf("adc init : %s\n", is_init ? "OK" : "NO");
+    cliPrintf("silicon revision  : 0x%04lX (%s fixed /2)\n",
+              (unsigned long)HAL_GetREVID(),
+              (adc_fixed_div == 2UL) ? "with" : "without");
+    cliPrintf("ADC source/actual : %lu / %lu Hz (programmable /%lu, fixed /%lu)\n",
+              (unsigned long)adc_src_hz,
+              (unsigned long)adc_actual_hz,
+              (unsigned long)adc_prog_div,
+              (unsigned long)adc_fixed_div);
+    cliPrintf("TIM2 kernel/pair  : %lu / %lu Hz (PSC=%lu ARR=%lu)\n",
+              (unsigned long)tim2_clk_hz,
+              (unsigned long)pair_rate_hz,
+              (unsigned long)TIM2->PSC,
+              (unsigned long)TIM2->ARR);
+    cliPrintf("aggregate/time   : %lu Hz / 120.000 ns\n",
+              (unsigned long)(pair_rate_hz * 2UL));
+    cliPrintf("ADC overrun      : %lu\n", (unsigned long)adc_overrun_count);
+    cliPrintf("ADC12 CCR        : 0x%08lX\n", (unsigned long)ADC12_COMMON->CCR);
+  }
   else if (args->argc == 0)
   {
-    cliPrintf("adc init : %s\n", is_init ? "OK" : "NO");
+    cliADCPrintHelp();
   }
   else
   {
@@ -189,8 +283,7 @@ void cliADC(cli_args_t *args)
 
   if (ret == false)
   {
-    cliPrintf("adc          - show init status\n");
-    cliPrintf("adc run      - print a short raw-sample snapshot per scan\n");
+    cliADCPrintHelp();
   }
 }
 #endif

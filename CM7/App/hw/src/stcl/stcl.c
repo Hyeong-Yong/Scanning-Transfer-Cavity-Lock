@@ -20,8 +20,8 @@
 // budget today, but re-check against the 10 ms window if STCL_STRIDE or
 // STCL_ROI_HALF_WIDTH are ever tightened enough to change that.
 // ---------------------------------------------------------------------------
-#define STCL_STRIDE               10
-#define STCL_ROI_HALF_WIDTH       1000
+#define STCL_STRIDE               8      // about 0.96 us at 120 ns/sample
+#define STCL_ROI_HALF_WIDTH       833    // about 99.96 us at 120 ns/sample
 #define STCL_FIT_HALF_WIDTH       4      // 9-point fit, k = -4..+4
 #define STCL_ANTI_WINDUP_LIMIT    5000.0f
 #define STCL_OUTPUT_LIMIT_MV      10000.0f

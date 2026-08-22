@@ -2,7 +2,7 @@
  * stcl.h
  *
  * STCL (Scanning Transfer Cavity Lock) core algorithm:
- *   - fast peak search (stride + dynamic ROI) over one 10 ms scan (100,000 samples)
+ *   - fast peak search over one 10 ms scan (83,334 samples, 41,667 packed words)
  *   - sub-sample peak timing via 9-point inverse-Lorentzian quadratic fit
  *   - up/down-scan ratio averaging for slave-laser drift compensation
  *   - position-form PI feedback (cavity PZT + slave laser current) with anti-windup
@@ -70,10 +70,8 @@ typedef struct
 bool stclInit(void);
 void stclStart(void);
 
-// Called once per finished 10 ms scan, from whichever of adc.c's
-// HAL_ADC_ConvHalfCpltCallback()/HAL_ADC_ConvCpltCallback() just completed
-// (the two halves of adc.c's ping-pong buffer alternate, but this still fires
-// once every 10 ms either way).
+// Called once per finished 10.00008 ms scan when either native DMA double-buffer
+// target completes. The two 83,334-sample targets alternate.
 void stclOnScanComplete(const uint16_t *buf, uint32_t len);
 
 void stclSetLockEnable(bool enable);

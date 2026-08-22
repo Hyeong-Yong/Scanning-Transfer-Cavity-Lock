@@ -25,11 +25,11 @@ void hwInit(void)
   dac8562_init();
   dacInit();
   adcInit();
-  cdcInit();
-  usbInit();
+  //cdcInit();
+  //usbInit();
   timInit();
-  usbBegin(USB_CDC_MODE);
-  uartOpen(_DEF_UART2, 115200);
+  //usbBegin(USB_CDC_MODE);
+  //uartOpen(_DEF_UART2, 115200);
   stclInit();
 
   logPrintf("\r\n[ Firmware Begin... ]\r\n");

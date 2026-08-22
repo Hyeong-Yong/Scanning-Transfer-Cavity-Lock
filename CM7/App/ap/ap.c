@@ -11,7 +11,7 @@ void apInit(void)
   cliOpen(_DEF_UART1, 115200);
   cliLogo();
 
-  stclUartOpen(115200);
+  //stclUartOpen(115200);
   timStart();
   stclStart();
 }
@@ -32,7 +32,7 @@ void apMain(void)
 
     }
 
-    stclUartTask();
+    //stclUartTask();
     cliMain();
   }
 }
