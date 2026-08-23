@@ -35,7 +35,7 @@ concatenated frames are dropped.
 | `0003` | SET_PI_GAINS | four `f32` | none |
 | `0004` | SET_REFERENCE | two `f32` | none |
 | `0005` | SET_DAC_MODE | `u8` 0 internal, 1 DAC8562 | none |
-| `0006` | SET_THRESHOLD | `u16`, normalized 12-bit LSB | none |
+| `0006` | SET_THRESHOLD | `u16`, active ADC-resolution LSB | none |
 | `0007` | STREAM_START | none | none |
 | `0008` | STREAM_STOP | none | none |
 | `0009` | GET_SCAN_DATA | none | 56-byte scan |
@@ -51,11 +51,16 @@ It updates ADC1/ADC2 resolution, interleave delay, TIM2 period, DMA length and
 the sample time axis as one transaction. It also invalidates the sample-index
 reference, so `CAPTURE_REFERENCE` must run again before enabling lock.
 
+`SET_THRESHOLD` uses the currently active ADC resolution. Setting `500` in
+12-bit mode also sets the 16-bit threshold to `8000`; setting a threshold in
+16-bit mode updates the 12-bit value by rounded division by 16. Both values are
+persisted together. The STATUS `threshold` field is the active-mode raw value.
+
 ## Payload layouts
 
 STATUS (68 bytes): eight `u8` values (`adc_bits`, `lock`, `dac_mode`,
 `reference_valid`, `capture_active`, `settings_dirty`, `loaded_from_flash`,
-`last_save_ok`); four `u16` values (`threshold`, `capture_collected`,
+`last_save_ok`); four `u16` values (`active_threshold`, `capture_collected`,
 `capture_target`, `capture_averaged`); `u32 scan_samples`; `u32 aggregate_hz`;
 `u64 sample_period_ps`; three `u32` search values; four `f32` gains; two `f32`
 references.

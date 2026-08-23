@@ -25,7 +25,8 @@
 #define STCL_DEFAULT_STRIDE               8U     // about 0.96 us at 120 ns/sample
 #define STCL_DEFAULT_ROI_HALF_WIDTH       833U   // about 99.96 us at 120 ns/sample
 #define STCL_DEFAULT_FIT_HALF_WIDTH       4U     // 9-point fit, k = -4..+4
-#define STCL_DEFAULT_THRESHOLD            500U
+#define STCL_DEFAULT_THRESHOLD_12BIT      500U
+#define STCL_DEFAULT_THRESHOLD_16BIT      (STCL_DEFAULT_THRESHOLD_12BIT << 4U)
 #define STCL_REFERENCE_CAPTURE_SAMPLES    10U
 #define STCL_MAX_FIT_HALF_WIDTH           32U
 #define STCL_MAX_GAIN_MAGNITUDE           1000000.0f
@@ -38,7 +39,10 @@
 static uint32_t g_stride = STCL_DEFAULT_STRIDE;
 static uint32_t g_roi_half_width = STCL_DEFAULT_ROI_HALF_WIDTH;
 static uint32_t g_fit_half_width = STCL_DEFAULT_FIT_HALF_WIDTH;
-static uint16_t g_threshold = STCL_DEFAULT_THRESHOLD;  // noise-floor threshold (LSB)
+/* The two values represent the same input-voltage threshold in each ADC code
+ * space. Setting either value updates the other one automatically. */
+static uint16_t g_threshold_12bit = STCL_DEFAULT_THRESHOLD_12BIT;
+static uint16_t g_threshold_16bit = STCL_DEFAULT_THRESHOLD_16BIT;
 static uint8_t  g_adc_resolution_bits = 12U;
 static uint32_t g_scan_sample_count = HW_STCL_SCAN_BUF_SIZE_12BIT;
 static uint8_t  g_dac_mode  = STCL_DAC_MODE_EXTERNAL_8562;
@@ -74,6 +78,8 @@ static stcl_reference_capture_t g_reference_capture = {0};
 
 static uint32_t stclScaleSampleCount(uint32_t value, uint32_t old_count,
                                      uint32_t new_count);
+static uint16_t stclThreshold12To16(uint16_t threshold_12bit);
+static uint16_t stclThreshold16To12(uint16_t threshold_16bit);
 
 #ifdef _USE_HW_CLI
 static void cliStcl(cli_args_t *args);
@@ -144,7 +150,9 @@ static bool stclSettingsAreValid(const stcl_settings_t *settings)
       !stclPeakSearchConfigIsValidForCount(settings->stride, settings->roi_half_width,
                                            settings->fit_half_width,
                                            scan_sample_count) ||
-      settings->threshold == 0U || settings->threshold > 4095U ||
+      settings->threshold_12bit == 0U || settings->threshold_12bit > 4095U ||
+      settings->threshold_16bit == 0U ||
+      stclThreshold16To12(settings->threshold_16bit) != settings->threshold_12bit ||
       settings->dac_mode > STCL_DAC_MODE_EXTERNAL_8562 ||
       settings->reference_valid > 1U ||
       (settings->adc_resolution_bits != 12U && settings->adc_resolution_bits != 16U) ||
@@ -162,7 +170,8 @@ static void stclBuildSettings(stcl_settings_t *settings)
   settings->stride = g_stride;
   settings->roi_half_width = g_roi_half_width;
   settings->fit_half_width = g_fit_half_width;
-  settings->threshold = g_threshold;
+  settings->threshold_12bit = g_threshold_12bit;
+  settings->threshold_16bit = g_threshold_16bit;
   settings->dac_mode = g_dac_mode;
   settings->reference_valid = g_reference_valid ? 1U : 0U;
   settings->adc_resolution_bits = g_adc_resolution_bits;
@@ -176,7 +185,8 @@ static void stclApplySettings(const stcl_settings_t *settings)
   g_stride = settings->stride;
   g_roi_half_width = settings->roi_half_width;
   g_fit_half_width = settings->fit_half_width;
-  g_threshold = settings->threshold;
+  g_threshold_12bit = settings->threshold_12bit;
+  g_threshold_16bit = settings->threshold_16bit;
   g_dac_mode = settings->dac_mode;
   g_reference_valid = settings->reference_valid != 0U;
   g_adc_resolution_bits = settings->adc_resolution_bits;
@@ -191,7 +201,8 @@ static void stclApplyDefaultSettings(void)
   g_stride = STCL_DEFAULT_STRIDE;
   g_roi_half_width = STCL_DEFAULT_ROI_HALF_WIDTH;
   g_fit_half_width = STCL_DEFAULT_FIT_HALF_WIDTH;
-  g_threshold = STCL_DEFAULT_THRESHOLD;
+  g_threshold_12bit = STCL_DEFAULT_THRESHOLD_12BIT;
+  g_threshold_16bit = STCL_DEFAULT_THRESHOLD_16BIT;
   g_adc_resolution_bits = 12U;
   g_scan_sample_count = HW_STCL_SCAN_BUF_SIZE_12BIT;
   g_dac_mode = STCL_DAC_MODE_EXTERNAL_8562;
@@ -216,8 +227,8 @@ static int stclFindPeaks(const uint16_t *buf, int start, int end, int *idx_out)
 {
   int found = 0;
   int cursor = start;
-  uint32_t effective_threshold = (uint32_t)g_threshold <<
-                                 (g_adc_resolution_bits == 16U ? 4U : 0U);
+  uint32_t effective_threshold = (g_adc_resolution_bits == 16U) ?
+                                 g_threshold_16bit : g_threshold_12bit;
 
   while (cursor < end && found < STCL_PEAKS_PER_HALF)
   {
@@ -716,19 +727,42 @@ uint8_t stclGetDacMode(void)
 
 bool stclSetThreshold(uint16_t threshold)
 {
-  if (g_reference_capture.active || threshold == 0U || threshold > 4095U)
+  if (g_reference_capture.active || threshold == 0U ||
+      (g_adc_resolution_bits == 12U && threshold > 4095U))
   {
     return false;
   }
 
-  g_threshold = threshold;
+  if (g_adc_resolution_bits == 16U)
+  {
+    g_threshold_16bit = threshold;
+    g_threshold_12bit = stclThreshold16To12(threshold);
+  }
+  else
+  {
+    g_threshold_12bit = threshold;
+    g_threshold_16bit = stclThreshold12To16(threshold);
+  }
   stclMarkSettingsDirty();
   return true;
 }
 
 uint16_t stclGetThreshold(void)
 {
-  return g_threshold;
+  return (g_adc_resolution_bits == 16U) ?
+         g_threshold_16bit : g_threshold_12bit;
+}
+
+void stclGetThresholds(uint16_t *threshold_12bit, uint16_t *threshold_16bit)
+{
+  if (threshold_12bit != NULL)
+  {
+    *threshold_12bit = g_threshold_12bit;
+  }
+  if (threshold_16bit != NULL)
+  {
+    *threshold_16bit = g_threshold_16bit;
+  }
 }
 
 bool stclSetPeakSearchConfig(uint32_t stride, uint32_t roi_half_width,
@@ -871,6 +905,25 @@ static uint32_t stclScaleSampleCount(uint32_t value, uint32_t old_count,
   return scaled == 0U ? 1U : (uint32_t)scaled;
 }
 
+static uint16_t stclThreshold12To16(uint16_t threshold_12bit)
+{
+  return (uint16_t)(threshold_12bit << 4U);
+}
+
+static uint16_t stclThreshold16To12(uint16_t threshold_16bit)
+{
+  uint32_t scaled = ((uint32_t)threshold_16bit + 8U) >> 4U;
+  if (scaled == 0U)
+  {
+    scaled = 1U;
+  }
+  if (scaled > 4095U)
+  {
+    scaled = 4095U;
+  }
+  return (uint16_t)scaled;
+}
+
 void stclOnAdcModeChanged(uint8_t old_bits, uint8_t new_bits,
                           uint32_t new_scan_sample_count)
 {
@@ -892,8 +945,8 @@ void stclOnAdcModeChanged(uint8_t old_bits, uint8_t new_bits,
 
   /* Sample-index references cannot be carried across a changed time base.
    * Invalidate them and require the normal 10-scan capture before lock can be
-   * enabled again. Threshold remains in normalized 12-bit LSB and is shifted
-   * by four bits internally while the ADC operates at 16 bits. */
+   * enabled again. Both ADC threshold representations are already kept in
+   * sync, so selecting the new mode also selects its matching raw threshold. */
   g_bump_lock_enable = false;
   stclCancelReferenceCapture();
   g_reference = (stcl_reference_t){0};
@@ -938,9 +991,12 @@ void cliStcl(cli_args_t *args)
               g_dac_mode == STCL_DAC_MODE_INTERNAL ? "internal" : "external");
     cliPrintf("ADC/scan: %u-bit / %lu samples\n", g_adc_resolution_bits,
               (unsigned long)g_scan_sample_count);
-    cliPrintf("search  : stride=%lu roi_half=%lu fit_half=%lu threshold=%u (12-bit LSB)\n",
+    cliPrintf("search  : stride=%lu roi_half=%lu fit_half=%lu\n",
               (unsigned long)g_stride, (unsigned long)g_roi_half_width,
-              (unsigned long)g_fit_half_width, g_threshold);
+              (unsigned long)g_fit_half_width);
+    cliPrintf("threshold: 12-bit=%u, 16-bit=%u, active=%u (%u-bit LSB)\n",
+              g_threshold_12bit, g_threshold_16bit, stclGetThreshold(),
+              g_adc_resolution_bits);
     cliPrintf("gains   : cavity(Kp=%.4f Ki=%.4f) laser(Kp=%.4f Ki=%.4f)\n",
                g_gains.cavity_kp, g_gains.cavity_ki, g_gains.laser_kp, g_gains.laser_ki);
     cliPrintf("ref     : cavity=%.4f laser=%.6f capture=%u/%u%s\n",
@@ -1081,21 +1137,26 @@ void cliStcl(cli_args_t *args)
   }
   else if (args->argc == 1 && args->isStr(0, "threshold") == true)
   {
-    cliPrintf("threshold : %u (normalized 12-bit LSB, active raw=%lu)\n", g_threshold,
-              (unsigned long)((uint32_t)g_threshold <<
-                              (g_adc_resolution_bits == 16U ? 4U : 0U)));
+    cliPrintf("threshold : 12-bit=%u, 16-bit=%u, active=%u (%u-bit LSB)\n",
+              g_threshold_12bit, g_threshold_16bit, stclGetThreshold(),
+              g_adc_resolution_bits);
   }
   else if (args->argc == 2 && args->isStr(0, "threshold") == true)
   {
-    uint16_t threshold = (uint16_t)args->getData(1);
-    ret = stclSetThreshold(threshold);
+    uint32_t threshold_value = (uint32_t)args->getData(1);
+    uint16_t threshold = (uint16_t)threshold_value;
+    ret = threshold_value <= UINT16_MAX && stclSetThreshold(threshold);
     if (ret)
     {
-      cliPrintf("threshold set : %u; flash save pending\n", threshold);
+      cliPrintf("threshold set : active=%u (%u-bit), 12-bit=%u, 16-bit=%u; flash save pending\n",
+                threshold, g_adc_resolution_bits, g_threshold_12bit,
+                g_threshold_16bit);
     }
     else
     {
-      cliPrintf("threshold rejected: valid normalized range is 1..4095 and capture must be idle\n");
+      cliPrintf("threshold rejected: valid range is 1..%u in the active %u-bit mode; capture must be idle\n",
+                g_adc_resolution_bits == 16U ? 65535U : 4095U,
+                g_adc_resolution_bits);
     }
   }
   else if (args->argc == 2 && args->isStr(0, "config") == true)
@@ -1140,7 +1201,7 @@ void cliStcl(cli_args_t *args)
     cliPrintf("stcl search                                     - show stride/ROI/fit widths\n");
     cliPrintf("stcl search <stride> <roi_half> <fit_half>      - set and save search config\n");
     cliPrintf("stcl threshold                                  - show peak threshold\n");
-    cliPrintf("stcl threshold <value>                          - set peak threshold\n");
+    cliPrintf("stcl threshold <value>                          - set threshold in active ADC LSB\n");
     cliPrintf("stcl config save|load|defaults\n");
   }
 }

@@ -57,7 +57,8 @@ typedef struct
   uint32_t stride;
   uint32_t roi_half_width;
   uint32_t fit_half_width;
-  uint16_t threshold;
+  uint16_t threshold_12bit;
+  uint16_t threshold_16bit;
   uint8_t  dac_mode;
   uint8_t  reference_valid;
   uint8_t  adc_resolution_bits;
@@ -70,9 +71,9 @@ typedef struct
 {
   uint8_t  active;
   uint8_t  reference_valid;
-  uint8_t  settings_dirty;
-  uint8_t  loaded_from_flash;
-  uint8_t  last_save_ok;
+  uint8_t  settings_dirty;     // RAM settings changed since last successful save/load
+  uint8_t  loaded_from_flash;  // a valid record was loaded, or a later save succeeded
+  uint8_t  last_save_ok;       // most recent load/save validation succeeded
   uint8_t  reserved;
   uint16_t samples_collected;
   uint16_t target_samples;
@@ -125,6 +126,7 @@ uint8_t stclGetDacMode(void);
 
 bool stclSetThreshold(uint16_t threshold);
 uint16_t stclGetThreshold(void);
+void stclGetThresholds(uint16_t *threshold_12bit, uint16_t *threshold_16bit);
 
 bool stclSetPeakSearchConfig(uint32_t stride, uint32_t roi_half_width,
                              uint32_t fit_half_width);

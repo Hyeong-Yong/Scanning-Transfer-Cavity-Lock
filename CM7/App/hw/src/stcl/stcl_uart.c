@@ -16,7 +16,8 @@
  *   0x03 SET_PI_GAINS      (16 bytes: f32 cavity_kp, cavity_ki, laser_kp, laser_ki)
  *   0x04 SET_REFERENCE     (8 bytes:  f32 cavity_ref, laser_ref)
  *   0x05 SET_DAC_MODE      (1 byte:   0=internal, 1=external DAC8562)
- *   0x06 SET_THRESHOLD     (2 bytes:  u16 peak threshold, LSB)
+ *   0x06 SET_THRESHOLD     (2 bytes:  u16 threshold in active ADC-resolution LSB;
+ *                                      paired 12/16-bit value updates automatically)
  *   0x07 STREAM_START      (no data)
  *   0x08 STREAM_STOP       (no data)
  *   0x09 GET_SCAN_DATA     (no data, one-shot)
