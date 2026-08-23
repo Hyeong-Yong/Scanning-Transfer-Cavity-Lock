@@ -16,7 +16,9 @@
 #define _USE_HW_ADC
 
 #define _USE_HW_STCL
-#define      HW_STCL_SCAN_BUF_SIZE       83334  /* 10.00008 ms at 8.333333 MSPS; 41,667 packed DMA words */
+#define      HW_STCL_SCAN_BUF_SIZE_12BIT 83334  /* 10.00008 ms at 8.333333 MSPS */
+#define      HW_STCL_SCAN_BUF_SIZE_16BIT 66668  /* 10.00020 ms at 6.666667 MSPS */
+#define      HW_STCL_SCAN_BUF_SIZE       HW_STCL_SCAN_BUF_SIZE_12BIT /* allocation maximum */
 #define      HW_STCL_UART_PKT_BUF_MAX   64
 
 #define _USE_HW_DAC
@@ -26,16 +28,28 @@
 #define      HW_LED_MAX_CH          3
 
 
+#ifndef STCL_ENABLE_USB
+#define STCL_ENABLE_USB             0
+#endif
+
+#if STCL_ENABLE_USB
 #define _USE_HW_USB
 #define      HW_USB_MAX_CH          1
 #define _USE_HW_CDC
-#define      HW_USB_CDC             1
+#endif
+#define      HW_USB_CDC             STCL_ENABLE_USB
+
+#define _USE_HW_ETNET
+#define _USE_HW_ETNET_UDP
+#define _USE_HW_CMD
+#define      HW_CMD_MAX_DATA_LENGTH 256
+#define      HW_ETNET_UDP_PORT      5100
 
 #define _USE_HW_UART
 #define      HW_UART_MAX_CH         2
 
 #define _USE_HW_CLI
-#define      HW_CLI_CMD_LIST_MAX    24
+#define      HW_CLI_CMD_LIST_MAX    32
 #define      HW_CLI_CMD_NAME_MAX    16
 #define      HW_CLI_LINE_HIS_MAX    4
 #define      HW_CLI_LINE_BUF_MAX    64

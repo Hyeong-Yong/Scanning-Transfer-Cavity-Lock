@@ -20,8 +20,13 @@ extern "C" {
 #include "gpio.h"
 #include "cli.h"
 #include "uart.h"
+#if STCL_ENABLE_USB
 #include "usb.h"
 #include "cdc.h"
+#endif
+#include "etnet.h"
+#include "etnet_udp.h"
+#include "cmd.h"
 //#include "qspi.h"
 #include "spi.h"
 
@@ -29,6 +34,7 @@ extern "C" {
 #include "dac.h"
 #include "stcl.h"
 #include "stcl_uart.h"
+#include "stcl_net.h"
 
 #include "flash.h"
 #include "sdram.h"

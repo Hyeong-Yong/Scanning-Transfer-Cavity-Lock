@@ -24,13 +24,17 @@ void hwInit(void)
   spiBegin(_DEF_SPI1);
   dac8562_init();
   dacInit();
+  /* Load persisted acquisition settings before adcInit() selects its boot
+   * resolution and DMA/timer model. */
+  stclInit();
   adcInit();
   //cdcInit();
   //usbInit();
   timInit();
+  etnetInit();
+  stclNetInit();
   //usbBegin(USB_CDC_MODE);
   //uartOpen(_DEF_UART2, 115200);
-  stclInit();
 
   logPrintf("\r\n[ Firmware Begin... ]\r\n");
   logPrintf("Booting..Clock\t: %d Mhz\r\n", (int)HAL_RCC_GetSysClockFreq()/1000000);

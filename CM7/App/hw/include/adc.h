@@ -2,44 +2,51 @@
 #define SRC_COMMON_HW_INCLUDE_ADC_H_
 
 #ifdef __cplusplus
- extern "C" {
+extern "C" {
 #endif
 
 #include "hw_def.h"
 
 #ifdef _USE_HW_ADC
 
-/* ADC1(master)+ADC2(slave) dual-interleaved, 8.333 MSPS, TIM2-TRGO triggered. DMA1
- * runs in hardware Double Buffer Mode across two ADC_SCAN_BUF_SIZE-sample
- * buffers. Each buffer contains 83,334 samples (41,667 packed DMA words), or
- * 10.00008 ms. DMA hardware atomically alternates which buffer it fills, so the
- * other one is safe to read until DMA switches back to it 10.00008 ms later.
- * The DMA ISR only publishes the completed buffer index; adcTask() performs
- * cache maintenance and the STCL algorithm from the main loop. */
-#define ADC_SCAN_BUF_SIZE    HW_STCL_SCAN_BUF_SIZE
+#define ADC_RESOLUTION_BITS_12 12U
+#define ADC_RESOLUTION_BITS_16 16U
+#define ADC_SCAN_BUF_SIZE_MAX  HW_STCL_SCAN_BUF_SIZE
 
-/* Current acquisition timing:
- * - ADC source clock: PLL3R = 66.667 MHz
- * - Rev.V: asynchronous /1 then silicon fixed /2; Rev.Y: asynchronous /2
- * - effective ADC analog clock on either revision: 33.333 MHz (30 ns/clock)
- * - 12-bit conversion: sampling 1.5 clocks + processing 6.5 clocks = 8 clocks
- * - ADC1/ADC2 sampling phase offset: 1.5 sampling + 2.5 delay = 4 clocks = 120 ns
- *   (HAL's 2CYCLES value maps to LL's actual 2.5-cycle delay, including 0.5)
- * - TIM2 kernel: 200 MHz because TIMPRE=0 and APB1 divider=/2 selects HCLK
- * - TIM2 pair trigger: 200 MHz / 48 = 4.166667 MHz (240 ns/pair)
- * Each accepted trigger produces one ADC1/ADC2 pair: 8.333333 MSPS aggregate
- * with a uniform 120 ns interval between consecutive samples. */
-#define ADC_EFFECTIVE_SAMPLE_RATE_HZ  8333333UL
-#define ADC_SAMPLE_PAIR_PERIOD_PS      240000UL
-#define ADC_INTERLEAVE_OFFSET_PS       120000UL
+typedef struct
+{
+  uint8_t resolution_bits;
+  uint8_t total_cycles_per_adc;
+  uint16_t reserved;
+  uint32_t scan_sample_count;
+  uint32_t timer_period_ticks;
+  uint32_t timer_kernel_hz;
+  uint32_t pair_trigger_hz;
+  uint32_t aggregate_sample_rate_hz;
+  uint64_t pair_period_ps;
+  uint64_t sample_period_ps;
+} adc_acquisition_config_t;
 
-#if ADC_SAMPLE_PAIR_PERIOD_PS != (2UL * ADC_INTERLEAVE_OFFSET_PS)
-#error "Dual-interleaved samples must be uniformly spaced within each TIM2 pair"
-#endif
-
+/* ADC1(master)+ADC2(slave) dual-interleaved acquisition. Both modes retain a
+ * ~10 ms full STCL scan and use native DMA double-buffer mode:
+ *
+ * 12 bit: (1.5 sample + 6.5 SAR) = 8 ADC clocks/converter, TIM2 /48,
+ *         83,334 samples, 8.333333 MSPS aggregate, 120 ns/sample.
+ * 16 bit: (1.5 sample + 8.5 SAR) = 10 ADC clocks/converter, TIM2 /60,
+ *         66,668 samples, 6.666667 MSPS aggregate, 150 ns/sample.
+ *
+ * The multimode delay also changes (2.5 -> 3.5 ADC clocks) so the slave sample
+ * remains exactly halfway between consecutive master samples. */
 bool adcInit(void);
 bool adcIsInit(void);
 void adcTask(void);
+bool adcSetResolution(uint8_t resolution_bits);
+uint8_t adcGetResolution(void);
+uint32_t adcGetScanSampleCount(void);
+uint64_t adcGetSampleTimePs(uint32_t sample_index);
+void adcGetAcquisitionConfig(adc_acquisition_config_t *config);
+bool adcSuspendForFlash(void);
+bool adcResumeAfterFlash(void);
 
 #endif
 
@@ -47,4 +54,4 @@ void adcTask(void);
 }
 #endif
 
-#endif /* SRC_COMMON_HW_INCLUDE_ADC_H_ */
+#endif

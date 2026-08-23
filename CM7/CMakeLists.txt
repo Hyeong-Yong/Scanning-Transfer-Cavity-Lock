@@ -37,6 +37,12 @@ set(STM32_LINKER_OPTION  )
 set(CMAKE_PROJECT_NAME stm32h747_CM7)
 project(${CMAKE_PROJECT_NAME})
 
+# USB-HS currently conflicts with the selected board/DAC pin assignment.  Keep
+# the complete USB sources in the repository, but leave them out of the active
+# firmware unless the board configuration is changed explicitly.
+option(STCL_ENABLE_USB
+       "Include preserved USB-HS CDC sources (requires PCD/IRQ/pin setup)" OFF)
+
 # Create an executable object type
 add_executable(${CMAKE_PROJECT_NAME})
 
@@ -50,6 +56,7 @@ set(CMAKE_CXX_COMPILER_FORCED "true")
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
+    STCL_ENABLE_USB=$<BOOL:${STCL_ENABLE_USB}>
 )
 
 # Enable CMake support for ASM and C languages
@@ -68,18 +75,12 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     App/hw/include/stcl
     App/hw/include/stcl/compensation
 
-    # USB
-    App/hw/src/usb
-    App/hw/src/usb/usb_cdc
-    App/Middlewares/STM32_USB_Device_Library/Inc
-
     # QSPI
     App/hw/include/qspi
 
     #freertos
     #App/Middlewares/FreeRTOS/Source/include
     #App/Middlewares/FreeRTOS/Source/CMSIS_RTOS_V2
-    #App/Middlewares/FreeRTOS/Source/portable/GCC/ARM_CM4F
     #App/Middlewares/FreeRTOS/RTOS2/include
 
     # LwIP
@@ -110,14 +111,8 @@ file(GLOB SRC_FILES CONFIGURE_DEPENDS
     App/hw/src/stcl/*.c
     App/hw/src/stcl/compensation/*.c
 
-    # USB
-    App/hw/src/usb/*.c
-    App/hw/src/usb/usb_cdc/*.c
-    App/Middlewares/STM32_USB_Device_Library/Src/*.c
-
     #freertos
     #App/Middlewares/FreeRTOS/Source/*.c
-    #App/Middlewares/FreeRTOS/Source/portable/GCC/ARM_CM4F/*.c
     #App/Middlewares/FreeRTOS/Source/portable/MemMang/*.c
 
     #lwip
@@ -129,6 +124,20 @@ file(GLOB SRC_FILES CONFIGURE_DEPENDS
     #App/Middlewares/LwIP/src/apps/mqtt/*.c
     #App/Middlewares/LwIP/system/OS/*.c
 )
+
+if(STCL_ENABLE_USB)
+    target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
+        App/hw/src/usb
+        App/hw/src/usb/usb_cdc
+        App/Middlewares/STM32_USB_Device_Library/Inc
+    )
+    file(GLOB USB_SRC_FILES CONFIGURE_DEPENDS
+        App/hw/src/usb/*.c
+        App/hw/src/usb/usb_cdc/*.c
+        App/Middlewares/STM32_USB_Device_Library/Src/*.c
+    )
+    list(APPEND SRC_FILES ${USB_SRC_FILES})
+endif()
 
 
 # Add sources to executable

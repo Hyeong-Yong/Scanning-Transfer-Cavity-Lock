@@ -140,9 +140,11 @@ bool uartOpen(uint8_t ch, uint32_t baud)
 
       
     case _DEF_UART2:
+#if HW_USB_CDC == 1
       uart_tbl[ch].baud = baud;
       uart_tbl[ch].is_open = true;
       ret = true;
+#endif
       break;
   }
 
@@ -183,8 +185,10 @@ uint32_t uartAvailable(uint8_t ch)
       uart_tbl[ch].q_rx.in = (uart_tbl[ch].q_rx.len - ((DMA_Stream_TypeDef *)uart_tbl[ch].p_hdma_rx->Instance)->NDTR);
       ret = qbufferAvailable(&uart_tbl[ch].q_rx);
       break;
-      case _DEF_UART2:
+    case _DEF_UART2:
+#if HW_USB_CDC == 1
       ret = cdcAvailable();
+#endif
       break;
   }
 
@@ -214,7 +218,9 @@ bool uartFlush(uint8_t ch)
       uartRead(ch);
       break;
     case _DEF_UART2:
+#if HW_USB_CDC == 1
       cdcRead();
+#endif
       break;
     }
   }
@@ -236,8 +242,10 @@ uint8_t uartRead(uint8_t ch)
     case _DEF_UART1:
       qbufferRead(&uart_tbl[ch].q_rx, &ret, 1);
       break;
-      case _DEF_UART2:
+    case _DEF_UART2:
+#if HW_USB_CDC == 1
       ret = cdcRead();
+#endif
       break;
   }
 
@@ -261,8 +269,10 @@ uint32_t uartWrite(uint8_t ch, uint8_t *p_data, uint32_t length)
         ret = length;
       }
       break;
-      case _DEF_UART2:
+    case _DEF_UART2:
+#if HW_USB_CDC == 1
         ret = cdcWrite(p_data, length);
+#endif
       break;
   }
 
@@ -310,8 +320,10 @@ uint32_t uartGetBaud(uint8_t ch)
     case _DEF_UART1:
       ret = uart_tbl[ch].baud;
       break;
-      case _DEF_UART2:
+    case _DEF_UART2:
+#if HW_USB_CDC == 1
       ret = cdcGetBaud();
+#endif
       break;
   }
 

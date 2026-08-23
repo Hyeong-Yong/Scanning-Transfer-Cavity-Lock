@@ -4,15 +4,17 @@
 
 void apInit(void)
 {
-  // CLI debug console lives on the physical USART1 ("USB-DBG"), separate from
-  // UART2 (USB-CDC): stclUartTask() greedily drains every byte available on
-  // UART2 for the binary STCL protocol, which would otherwise starve cliMain()
-  // if both shared the same channel.
+  // CLI debug console lives on the physical USART1 ("USB-DBG"). The optional
+  // UART2 binary protocol remains available in the source but is disabled by
+  // default, just like the preserved USB device implementation.
   cliOpen(_DEF_UART1, 115200);
   cliLogo();
 
   //stclUartOpen(115200);
-  timStart();
+  if (!timStart())
+  {
+    logPrintf("[E_] TIM2 ADC trigger start failed\n");
+  }
 }
 
 void apMain(void)
@@ -26,9 +28,15 @@ void apMain(void)
     /* Keep the DMA ISR short: completed ADC buffers are processed here. This
      * task must run at least once within each 10.00008 ms DMA buffer period. */
     adcTask();
+    /* Bare-metal LwIP has no worker thread: input frames and protocol timers
+     * must be pumped on every main-loop pass. */
+    etnetUpdate();
     /* Persists dirty STCL settings only while lock/reference capture is idle;
      * flash erase/program is intentionally kept out of ADC/DMA callbacks. */
     stclTask();
+    /* Run this after stclTask(): a completed reference-capture event then
+     * reports the result of its automatic flash save, not the previous save. */
+    stclNetTask();
 
     if (millis()-pre_time >= 500)
     {

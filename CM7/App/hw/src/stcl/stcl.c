@@ -7,6 +7,7 @@
 
 #ifdef _USE_HW_STCL
 #include "cli.h"
+#include "adc.h"
 #include "dac.h"
 #include "dac8562.h"
 #include "compensation.h"
@@ -38,6 +39,8 @@ static uint32_t g_stride = STCL_DEFAULT_STRIDE;
 static uint32_t g_roi_half_width = STCL_DEFAULT_ROI_HALF_WIDTH;
 static uint32_t g_fit_half_width = STCL_DEFAULT_FIT_HALF_WIDTH;
 static uint16_t g_threshold = STCL_DEFAULT_THRESHOLD;  // noise-floor threshold (LSB)
+static uint8_t  g_adc_resolution_bits = 12U;
+static uint32_t g_scan_sample_count = HW_STCL_SCAN_BUF_SIZE_12BIT;
 static uint8_t  g_dac_mode  = STCL_DAC_MODE_EXTERNAL_8562;
 static volatile bool g_bump_lock_enable = false;
 static volatile bool g_reference_valid = false;  // read by the EXTI lock-switch ISR
@@ -69,6 +72,9 @@ typedef struct
 
 static stcl_reference_capture_t g_reference_capture = {0};
 
+static uint32_t stclScaleSampleCount(uint32_t value, uint32_t old_count,
+                                     uint32_t new_count);
+
 #ifdef _USE_HW_CLI
 static void cliStcl(cli_args_t *args);
 #endif
@@ -95,19 +101,27 @@ static bool stclGainsAreValid(const stcl_pi_gains_t *gains)
          fabsf(gains->laser_ki) <= STCL_MAX_GAIN_MAGNITUDE;
 }
 
-static bool stclReferenceIsValid(const stcl_reference_t *ref)
+static bool stclReferenceIsValidForCount(const stcl_reference_t *ref,
+                                         uint32_t scan_sample_count)
 {
-  const float half = (float)(HW_STCL_SCAN_BUF_SIZE / 2U);
+  const float half = (float)(scan_sample_count / 2U);
 
   return ref != NULL && isfinite(ref->cavity_ref) && isfinite(ref->laser_ref) &&
          ref->cavity_ref >= 0.0f && ref->cavity_ref < half &&
          ref->laser_ref >= 0.0f && ref->laser_ref <= 1.0f;
 }
 
-static bool stclPeakSearchConfigIsValid(uint32_t stride, uint32_t roi_half_width,
-                                        uint32_t fit_half_width)
+static bool stclReferenceIsValid(const stcl_reference_t *ref)
 {
-  const uint32_t half = HW_STCL_SCAN_BUF_SIZE / 2U;
+  return stclReferenceIsValidForCount(ref, g_scan_sample_count);
+}
+
+static bool stclPeakSearchConfigIsValidForCount(uint32_t stride,
+                                                 uint32_t roi_half_width,
+                                                 uint32_t fit_half_width,
+                                                 uint32_t scan_sample_count)
+{
+  const uint32_t half = scan_sample_count / 2U;
   const uint32_t max_roi = half / (2U * STCL_PEAKS_PER_HALF);
 
   return stride >= 1U && stride <= half &&
@@ -115,21 +129,32 @@ static bool stclPeakSearchConfigIsValid(uint32_t stride, uint32_t roi_half_width
          roi_half_width > fit_half_width && roi_half_width <= max_roi;
 }
 
+static bool stclPeakSearchConfigIsValid(uint32_t stride, uint32_t roi_half_width,
+                                        uint32_t fit_half_width)
+{
+  return stclPeakSearchConfigIsValidForCount(stride, roi_half_width,
+                                              fit_half_width, g_scan_sample_count);
+}
+
 static bool stclSettingsAreValid(const stcl_settings_t *settings)
 {
+  uint32_t scan_sample_count = settings != NULL && settings->adc_resolution_bits == 16U ?
+                               HW_STCL_SCAN_BUF_SIZE_16BIT : HW_STCL_SCAN_BUF_SIZE_12BIT;
   if (settings == NULL ||
-      !stclPeakSearchConfigIsValid(settings->stride, settings->roi_half_width,
-                                   settings->fit_half_width) ||
+      !stclPeakSearchConfigIsValidForCount(settings->stride, settings->roi_half_width,
+                                           settings->fit_half_width,
+                                           scan_sample_count) ||
       settings->threshold == 0U || settings->threshold > 4095U ||
       settings->dac_mode > STCL_DAC_MODE_EXTERNAL_8562 ||
       settings->reference_valid > 1U ||
+      (settings->adc_resolution_bits != 12U && settings->adc_resolution_bits != 16U) ||
       !stclGainsAreValid(&settings->gains))
   {
     return false;
   }
 
   return settings->reference_valid == 0U ||
-         stclReferenceIsValid(&settings->reference);
+         stclReferenceIsValidForCount(&settings->reference, scan_sample_count);
 }
 
 static void stclBuildSettings(stcl_settings_t *settings)
@@ -140,6 +165,8 @@ static void stclBuildSettings(stcl_settings_t *settings)
   settings->threshold = g_threshold;
   settings->dac_mode = g_dac_mode;
   settings->reference_valid = g_reference_valid ? 1U : 0U;
+  settings->adc_resolution_bits = g_adc_resolution_bits;
+  settings->reserved = 0U;
   settings->gains = g_gains;
   settings->reference = g_reference;
 }
@@ -152,6 +179,9 @@ static void stclApplySettings(const stcl_settings_t *settings)
   g_threshold = settings->threshold;
   g_dac_mode = settings->dac_mode;
   g_reference_valid = settings->reference_valid != 0U;
+  g_adc_resolution_bits = settings->adc_resolution_bits;
+  g_scan_sample_count = (g_adc_resolution_bits == 16U) ?
+                        HW_STCL_SCAN_BUF_SIZE_16BIT : HW_STCL_SCAN_BUF_SIZE_12BIT;
   g_gains = settings->gains;
   g_reference = settings->reference;
 }
@@ -162,6 +192,8 @@ static void stclApplyDefaultSettings(void)
   g_roi_half_width = STCL_DEFAULT_ROI_HALF_WIDTH;
   g_fit_half_width = STCL_DEFAULT_FIT_HALF_WIDTH;
   g_threshold = STCL_DEFAULT_THRESHOLD;
+  g_adc_resolution_bits = 12U;
+  g_scan_sample_count = HW_STCL_SCAN_BUF_SIZE_12BIT;
   g_dac_mode = STCL_DAC_MODE_EXTERNAL_8562;
   g_gains = (stcl_pi_gains_t){ .cavity_kp = 1.0f, .cavity_ki = 0.01f,
                                 .laser_kp = 1.0f,  .laser_ki = 0.01f };
@@ -184,10 +216,12 @@ static int stclFindPeaks(const uint16_t *buf, int start, int end, int *idx_out)
 {
   int found = 0;
   int cursor = start;
+  uint32_t effective_threshold = (uint32_t)g_threshold <<
+                                 (g_adc_resolution_bits == 16U ? 4U : 0U);
 
   while (cursor < end && found < STCL_PEAKS_PER_HALF)
   {
-    while (cursor < end && buf[cursor] < g_threshold)
+    while (cursor < end && buf[cursor] < effective_threshold)
     {
       cursor += (int)g_stride;
     }
@@ -216,7 +250,7 @@ static int stclFindPeaks(const uint16_t *buf, int start, int end, int *idx_out)
     cursor = roi_hi;
     /* A broad peak may still be above threshold at the far edge of the ROI.
      * Skip its tail so the same physical peak is not reported twice. */
-    while (cursor < end && buf[cursor] >= g_threshold)
+    while (cursor < end && buf[cursor] >= effective_threshold)
     {
       cursor += (int)g_stride;
     }
@@ -312,7 +346,7 @@ static void stclDacWriteAllSafe(void)
 // ---------------------------------------------------------------------------
 void stclProcessScan(const uint16_t *buf, uint32_t len)
 {
-  if (buf == NULL || len != HW_STCL_SCAN_BUF_SIZE || (len & 1U) != 0U)
+  if (buf == NULL || len != g_scan_sample_count || (len & 1U) != 0U)
   {
     return;
   }
@@ -736,7 +770,17 @@ bool stclSaveSettings(void)
     return false;
   }
 
+  /* Bank-1 erase/program stalls code execution long enough to cross multiple
+   * 10 ms DMA deadlines. Stop at a clean acquisition boundary and restart
+   * with fresh DBM buffers so no partially overwritten scan is processed. */
+  if (!adcSuspendForFlash())
+  {
+    g_last_save_ok = false;
+    return false;
+  }
   g_last_save_ok = stclSettingsStorageSave(&settings);
+  bool adc_resumed = adcResumeAfterFlash();
+  g_last_save_ok = g_last_save_ok && adc_resumed;
   if (g_last_save_ok)
   {
     g_settings_dirty = false;
@@ -754,6 +798,12 @@ bool stclReloadSettings(void)
 
   stcl_settings_t stored;
   if (!stclSettingsStorageLoad(&stored) || !stclSettingsAreValid(&stored))
+  {
+    return false;
+  }
+
+  if (stored.adc_resolution_bits != g_adc_resolution_bits &&
+      !adcSetResolution(stored.adc_resolution_bits))
   {
     return false;
   }
@@ -776,8 +826,23 @@ bool stclRestoreDefaultSettings(void)
     return false;
   }
 
+  uint8_t active_adc_bits = g_adc_resolution_bits;
+  uint32_t active_scan_count = g_scan_sample_count;
   stclDacWriteAllSafe();
   stclApplyDefaultSettings();
+  if (active_adc_bits == 16U)
+  {
+    g_stride = stclScaleSampleCount(g_stride, HW_STCL_SCAN_BUF_SIZE_12BIT,
+                                    active_scan_count);
+    g_roi_half_width = stclScaleSampleCount(g_roi_half_width,
+                                             HW_STCL_SCAN_BUF_SIZE_12BIT,
+                                             active_scan_count);
+    g_fit_half_width = stclScaleSampleCount(g_fit_half_width,
+                                             HW_STCL_SCAN_BUF_SIZE_12BIT,
+                                             active_scan_count);
+    g_adc_resolution_bits = active_adc_bits;
+    g_scan_sample_count = active_scan_count;
+  }
   g_cavity_integral = 0.0f;
   g_laser_integral = 0.0f;
   stclMarkSettingsDirty();
@@ -787,6 +852,58 @@ bool stclRestoreDefaultSettings(void)
 bool stclIsSettingsDirty(void)
 {
   return g_settings_dirty;
+}
+
+uint8_t stclGetConfiguredAdcResolution(void)
+{
+  return g_adc_resolution_bits;
+}
+
+static uint32_t stclScaleSampleCount(uint32_t value, uint32_t old_count,
+                                     uint32_t new_count)
+{
+  if (old_count == 0U)
+  {
+    return value;
+  }
+  uint64_t scaled = (uint64_t)value * new_count + old_count / 2U;
+  scaled /= old_count;
+  return scaled == 0U ? 1U : (uint32_t)scaled;
+}
+
+void stclOnAdcModeChanged(uint8_t old_bits, uint8_t new_bits,
+                          uint32_t new_scan_sample_count)
+{
+  if ((old_bits != 12U && old_bits != 16U) ||
+      (new_bits != 12U && new_bits != 16U) ||
+      new_scan_sample_count == 0U || (new_scan_sample_count & 1U) != 0U)
+  {
+    return;
+  }
+
+  uint32_t old_count = g_scan_sample_count;
+  g_stride = stclScaleSampleCount(g_stride, old_count, new_scan_sample_count);
+  g_roi_half_width = stclScaleSampleCount(g_roi_half_width, old_count,
+                                           new_scan_sample_count);
+  g_fit_half_width = stclScaleSampleCount(g_fit_half_width, old_count,
+                                           new_scan_sample_count);
+  g_adc_resolution_bits = new_bits;
+  g_scan_sample_count = new_scan_sample_count;
+
+  /* Sample-index references cannot be carried across a changed time base.
+   * Invalidate them and require the normal 10-scan capture before lock can be
+   * enabled again. Threshold remains in normalized 12-bit LSB and is shifted
+   * by four bits internally while the ADC operates at 16 bits. */
+  g_bump_lock_enable = false;
+  stclCancelReferenceCapture();
+  g_reference = (stcl_reference_t){0};
+  g_reference_valid = false;
+  g_cavity_integral = 0.0f;
+  g_laser_integral = 0.0f;
+  g_last_result = (stcl_scan_result_t){0};
+  g_result_ready = false;
+  stclDacWriteAllSafe();
+  stclMarkSettingsDirty();
 }
 
 bool stclGetLastResult(stcl_scan_result_t *out)
@@ -819,7 +936,9 @@ void cliStcl(cli_args_t *args)
               g_reference_valid ? "valid" : "INVALID");
     cliPrintf("dacmode : %s\n",
               g_dac_mode == STCL_DAC_MODE_INTERNAL ? "internal" : "external");
-    cliPrintf("search  : stride=%lu roi_half=%lu fit_half=%lu threshold=%u\n",
+    cliPrintf("ADC/scan: %u-bit / %lu samples\n", g_adc_resolution_bits,
+              (unsigned long)g_scan_sample_count);
+    cliPrintf("search  : stride=%lu roi_half=%lu fit_half=%lu threshold=%u (12-bit LSB)\n",
               (unsigned long)g_stride, (unsigned long)g_roi_half_width,
               (unsigned long)g_fit_half_width, g_threshold);
     cliPrintf("gains   : cavity(Kp=%.4f Ki=%.4f) laser(Kp=%.4f Ki=%.4f)\n",
@@ -962,7 +1081,9 @@ void cliStcl(cli_args_t *args)
   }
   else if (args->argc == 1 && args->isStr(0, "threshold") == true)
   {
-    cliPrintf("threshold : %u\n", g_threshold);
+    cliPrintf("threshold : %u (normalized 12-bit LSB, active raw=%lu)\n", g_threshold,
+              (unsigned long)((uint32_t)g_threshold <<
+                              (g_adc_resolution_bits == 16U ? 4U : 0U)));
   }
   else if (args->argc == 2 && args->isStr(0, "threshold") == true)
   {
@@ -974,7 +1095,7 @@ void cliStcl(cli_args_t *args)
     }
     else
     {
-      cliPrintf("threshold rejected: valid range is 1..4095 and capture must be idle\n");
+      cliPrintf("threshold rejected: valid normalized range is 1..4095 and capture must be idle\n");
     }
   }
   else if (args->argc == 2 && args->isStr(0, "config") == true)

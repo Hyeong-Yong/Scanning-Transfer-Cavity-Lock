@@ -13,7 +13,7 @@
 #include "flash.h"
 
 #define STCL_SETTINGS_MAGIC    0x4C435453UL  /* "STCL" in little-endian */
-#define STCL_SETTINGS_VERSION  1U
+#define STCL_SETTINGS_VERSION  2U
 
 extern uint8_t __stcl_settings_start__;
 extern uint8_t __stcl_settings_end__;
@@ -27,10 +27,35 @@ typedef struct
   uint32_t crc32;
 } stcl_settings_record_t;
 
-_Static_assert(sizeof(stcl_settings_t) == 40U,
+/* Version 1 had no ADC-resolution field. Keep a reader so existing boards do
+ * not lose their PI/search/reference configuration during this upgrade. */
+typedef struct
+{
+  uint32_t stride;
+  uint32_t roi_half_width;
+  uint32_t fit_half_width;
+  uint16_t threshold;
+  uint8_t dac_mode;
+  uint8_t reference_valid;
+  stcl_pi_gains_t gains;
+  stcl_reference_t reference;
+} stcl_settings_v1_t;
+
+typedef struct
+{
+  uint32_t magic;
+  uint16_t version;
+  uint16_t record_size;
+  stcl_settings_v1_t settings;
+  uint32_t crc32;
+} stcl_settings_record_v1_t;
+
+_Static_assert(sizeof(stcl_settings_t) == 44U,
                "Bump STCL_SETTINGS_VERSION when the persisted payload changes");
-_Static_assert(sizeof(stcl_settings_record_t) == 52U,
+_Static_assert(sizeof(stcl_settings_record_t) == 56U,
                "Unexpected settings-record padding");
+_Static_assert(sizeof(stcl_settings_record_v1_t) == 52U,
+               "Unexpected version-1 record padding");
 
 static uint32_t stclSettingsCrc32(const uint8_t *data, uint32_t length)
 {
@@ -67,28 +92,63 @@ bool stclSettingsStorageLoad(stcl_settings_t *settings)
     return false;
   }
 
-  stcl_settings_record_t record;
-  if (!flashRead(stclSettingsAddress(), (uint8_t *)&record, sizeof(record)))
+  struct
+  {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t record_size;
+  } header;
+  if (!flashRead(stclSettingsAddress(), (uint8_t *)&header, sizeof(header)) ||
+      header.magic != STCL_SETTINGS_MAGIC)
   {
     return false;
   }
 
-  if (record.magic != STCL_SETTINGS_MAGIC ||
-      record.version != STCL_SETTINGS_VERSION ||
-      record.record_size != sizeof(record))
+  if (header.version == STCL_SETTINGS_VERSION &&
+      header.record_size == sizeof(stcl_settings_record_t))
   {
-    return false;
+    stcl_settings_record_t record;
+    if (!flashRead(stclSettingsAddress(), (uint8_t *)&record, sizeof(record)))
+    {
+      return false;
+    }
+    uint32_t expected_crc = stclSettingsCrc32((const uint8_t *)&record,
+                                               offsetof(stcl_settings_record_t, crc32));
+    if (record.crc32 != expected_crc)
+    {
+      return false;
+    }
+    *settings = record.settings;
+    return true;
   }
 
-  uint32_t expected_crc = stclSettingsCrc32((const uint8_t *)&record,
-                                             offsetof(stcl_settings_record_t, crc32));
-  if (record.crc32 != expected_crc)
+  if (header.version == 1U && header.record_size == sizeof(stcl_settings_record_v1_t))
   {
-    return false;
+    stcl_settings_record_v1_t old_record;
+    if (!flashRead(stclSettingsAddress(), (uint8_t *)&old_record, sizeof(old_record)))
+    {
+      return false;
+    }
+    uint32_t expected_crc = stclSettingsCrc32((const uint8_t *)&old_record,
+                         offsetof(stcl_settings_record_v1_t, crc32));
+    if (old_record.crc32 != expected_crc)
+    {
+      return false;
+    }
+    memset(settings, 0, sizeof(*settings));
+    settings->stride = old_record.settings.stride;
+    settings->roi_half_width = old_record.settings.roi_half_width;
+    settings->fit_half_width = old_record.settings.fit_half_width;
+    settings->threshold = old_record.settings.threshold;
+    settings->dac_mode = old_record.settings.dac_mode;
+    settings->reference_valid = old_record.settings.reference_valid;
+    settings->adc_resolution_bits = 12U;
+    settings->gains = old_record.settings.gains;
+    settings->reference = old_record.settings.reference;
+    return true;
   }
 
-  *settings = record.settings;
-  return true;
+  return false;
 }
 
 bool stclSettingsStorageSave(const stcl_settings_t *settings)

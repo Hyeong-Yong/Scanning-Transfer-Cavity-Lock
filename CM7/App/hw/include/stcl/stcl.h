@@ -60,6 +60,8 @@ typedef struct
   uint16_t threshold;
   uint8_t  dac_mode;
   uint8_t  reference_valid;
+  uint8_t  adc_resolution_bits;
+  uint8_t  reserved;
   stcl_pi_gains_t gains;
   stcl_reference_t reference;
 } stcl_settings_t;
@@ -133,6 +135,13 @@ bool stclSaveSettings(void);
 bool stclReloadSettings(void);
 bool stclRestoreDefaultSettings(void);
 bool stclIsSettingsDirty(void);
+
+/* ADC mode is part of the persisted STCL acquisition model. adcInit() reads
+ * the configured boot mode; adcSetResolution() calls the notification after a
+ * successful live reconfiguration. */
+uint8_t stclGetConfiguredAdcResolution(void);
+void stclOnAdcModeChanged(uint8_t old_bits, uint8_t new_bits,
+                          uint32_t new_scan_sample_count);
 
 // Copies out the most recently computed scan result. Returns false if no scan has
 // completed yet.

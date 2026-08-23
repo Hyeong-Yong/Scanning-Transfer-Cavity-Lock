@@ -3,83 +3,76 @@
 #ifdef _USE_HW_ADC
 #include "cli.h"
 #include "stcl.h"
+#include "tim.h"
 
 extern ADC_HandleTypeDef hadc1;
 extern ADC_HandleTypeDef hadc2;
 extern DMA_HandleTypeDef hdma_adc1;
 
-/* True double (ping-pong) buffering via the DMA stream's native Double Buffer
- * Mode (DBM): two separate ADC_SCAN_BUF_SIZE-sample buffers, each its own full
- * DMA target (M0AR/M1AR). Hardware atomically swaps the active target the
- * instant one buffer's transfer completes -- no software gap.
- *
- * HAL_ADCEx_MultiModeStart_DMA() cannot be used for this: it always clears the
- * DBM bit internally (see DMA_SetConfig() in stm32h7xx_hal_dma.c). Instead:
- *  - HAL_ADC_Start() is dual-mode aware on its own (no DMA involved): called
- *    on the slave (hadc2) it only enables the ADC; called on the master
- *    (hadc1) it also arms the hardware-triggered regular conversion. This
- *    reproduces exactly what HAL_ADCEx_MultiModeStart_DMA() would have done
- *    on the ADC side.
- *  - HAL_DMAEx_MultiBufferStart_IT() arms the DMA side directly, reading from
- *    the ADC common CDR register (packed ADC1+ADC2 dual-interleaved data)
- *    into the two buffers.
- *
- * HAL's DBM callbacks identify the memory target whose transfer completed:
- * XferCpltCallback is M0 and XferM1CpltCallback is M1. The callbacks only
- * publish that target index and return. adcTask() performs all cache work,
- * peak processing, PI calculation and DAC output later in main-loop context. */
-#define ADC_DMA_WORDS   (ADC_SCAN_BUF_SIZE / 2)   /* one scan, in 32-bit CDR words */
 #define ADC_BUFFER_M0   0U
 #define ADC_BUFFER_M1   1U
 #define ADC_BUFFER_NONE 0xFFU
+#define ADC_DEBUG_SAMPLE_COUNT 100U
+
+typedef struct
+{
+  uint8_t bits;
+  uint8_t total_cycles;
+  uint32_t hal_resolution;
+  uint32_t two_sampling_delay;
+  uint32_t scan_samples;
+} adc_mode_t;
+
+/* LL/HAL delay names omit the fixed half clock. The actual delays are 2.5 and
+ * 3.5 clocks. With the 1.5-clock sampling phase these place ADC2 at 4/5 clocks
+ * respectively: exactly half of the 8/10-clock converter period. */
+static const adc_mode_t g_modes[] =
+{
+  { ADC_RESOLUTION_BITS_12, 8U,  ADC_RESOLUTION_12B,
+    ADC_TWOSAMPLINGDELAY_2CYCLES, HW_STCL_SCAN_BUF_SIZE_12BIT },
+  { ADC_RESOLUTION_BITS_16, 10U, ADC_RESOLUTION_16B,
+    ADC_TWOSAMPLINGDELAY_3CYCLES, HW_STCL_SCAN_BUF_SIZE_16BIT },
+};
 
 __attribute__((section(".dma_buffer"), aligned(32)))
-static uint16_t adc_buf_0[ADC_SCAN_BUF_SIZE];
+static uint16_t adc_buf_0[ADC_SCAN_BUF_SIZE_MAX];
 __attribute__((section(".dma_buffer"), aligned(32)))
-static uint16_t adc_buf_1[ADC_SCAN_BUF_SIZE];
+static uint16_t adc_buf_1[ADC_SCAN_BUF_SIZE_MAX];
 
-static bool is_init = false;
-
-/* CLI debug capture: a short snapshot of raw samples from the start of one
- * scan, for eyeballing over the terminal -- printing all 83,334 samples per
- * scan would be useless to read. Runs alongside the normal stcl pipeline
- * without disturbing it. */
-#define ADC_DEBUG_SAMPLE_COUNT   100
+static const adc_mode_t *g_mode = &g_modes[0];
+static bool g_init = false;
+static bool g_timer_started = false;
+static bool g_flash_suspended = false;
 
 static volatile bool debug_capture_armed = false;
-static volatile bool debug_data_ready    = false;
-static uint16_t       debug_snapshot[ADC_DEBUG_SAMPLE_COUNT];
-static volatile uint32_t adc_overrun_count = 0;
+static volatile bool debug_data_ready = false;
+static uint16_t debug_snapshot[ADC_DEBUG_SAMPLE_COUNT];
+static volatile uint32_t adc_overrun_count = 0U;
 
-/* DMA ISR -> main-loop handoff. A completed DBM target is safe only while DMA
- * fills the other target (10.00008 ms). If main has not claimed the previous
- * target by the next callback, it is no longer safe and is replaced here. */
-static volatile uint8_t  adc_ready_buffer = ADC_BUFFER_NONE;
-static volatile uint8_t  adc_processing_buffer = ADC_BUFFER_NONE;
-static volatile uint32_t adc_pending_drop_count = 0;
-static volatile uint32_t adc_deadline_miss_count = 0;
-static uint32_t          adc_process_last_cycles = 0;
-static uint32_t          adc_process_max_cycles = 0;
+static volatile uint8_t adc_ready_buffer = ADC_BUFFER_NONE;
+static volatile uint8_t adc_processing_buffer = ADC_BUFFER_NONE;
+static volatile uint32_t adc_pending_drop_count = 0U;
+static volatile uint32_t adc_deadline_miss_count = 0U;
+static uint32_t adc_process_last_cycles = 0U;
+static uint32_t adc_process_max_cycles = 0U;
+
+static void adcDmaM0Cplt(DMA_HandleTypeDef *hdma);
+static void adcDmaM1Cplt(DMA_HandleTypeDef *hdma);
 
 #ifdef _USE_HW_CLI
 static void cliADC(cli_args_t *args);
+#endif
 
-static void cliADCPrintHelp(void)
+static const adc_mode_t *adcFindMode(uint8_t bits)
 {
-  cliPrintf("adc run      - print raw samples with their time axis\n");
-  cliPrintf("adc status   - show ADC initialization status\n");
-}
-
-static uint64_t adcDebugSampleTimePs(uint32_t sample_index)
-{
-  uint64_t time_ps = ((uint64_t)(sample_index / 2UL)) * ADC_SAMPLE_PAIR_PERIOD_PS;
-
-  if ((sample_index & 1UL) != 0UL)
+  for (uint32_t i = 0U; i < sizeof(g_modes) / sizeof(g_modes[0]); i++)
   {
-    time_ps += ADC_INTERLEAVE_OFFSET_PS;
+    if (g_modes[i].bits == bits)
+    {
+      return &g_modes[i];
+    }
   }
-
-  return time_ps;
+  return NULL;
 }
 
 static uint32_t adcTim2KernelClockHz(void)
@@ -90,79 +83,224 @@ static uint32_t adcTim2KernelClockHz(void)
 
   if (READ_BIT(RCC->CFGR, RCC_CFGR_TIMPRE) == 0UL)
   {
-    return ((apb1_div == RCC_APB1_DIV1) || (apb1_div == RCC_APB1_DIV2))
-           ? hclk_hz : (2UL * pclk1_hz);
+    return ((apb1_div == RCC_APB1_DIV1) || (apb1_div == RCC_APB1_DIV2)) ?
+           hclk_hz : (2UL * pclk1_hz);
   }
-
-  return ((apb1_div == RCC_APB1_DIV1) ||
-          (apb1_div == RCC_APB1_DIV2) ||
-          (apb1_div == RCC_APB1_DIV4))
-         ? hclk_hz : (4UL * pclk1_hz);
+  return ((apb1_div == RCC_APB1_DIV1) || (apb1_div == RCC_APB1_DIV2) ||
+          (apb1_div == RCC_APB1_DIV4)) ? hclk_hz : (4UL * pclk1_hz);
 }
 
 static uint32_t adcProgrammableClockDivider(void)
 {
   switch (hadc1.Init.ClockPrescaler)
   {
-    case ADC_CLOCK_ASYNC_DIV1: return 1UL;
-    case ADC_CLOCK_ASYNC_DIV2: return 2UL;
-    case ADC_CLOCK_ASYNC_DIV4: return 4UL;
-    case ADC_CLOCK_ASYNC_DIV6: return 6UL;
-    case ADC_CLOCK_ASYNC_DIV8: return 8UL;
-    default: return 0UL;
+    case ADC_CLOCK_ASYNC_DIV1: return 1U;
+    case ADC_CLOCK_ASYNC_DIV2: return 2U;
+    case ADC_CLOCK_ASYNC_DIV4: return 4U;
+    case ADC_CLOCK_ASYNC_DIV6: return 6U;
+    case ADC_CLOCK_ASYNC_DIV8: return 8U;
+    default: return 0U;
   }
 }
 
 static uint32_t adcSiliconFixedDivider(void)
 {
-  return (HAL_GetREVID() <= REV_ID_Y) ? 1UL : 2UL;
+  return (HAL_GetREVID() <= REV_ID_Y) ? 1U : 2U;
 }
-#endif
+
+static uint32_t adcActualClockHz(void)
+{
+  uint32_t source_hz = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_ADC);
+  uint32_t divider = adcProgrammableClockDivider() * adcSiliconFixedDivider();
+  return divider == 0U ? 0U : source_hz / divider;
+}
+
+static uint32_t adcCalculateTimerTicks(const adc_mode_t *mode)
+{
+  uint32_t adc_hz = adcActualClockHz();
+  uint32_t tim_hz = adcTim2KernelClockHz();
+  if (mode == NULL || adc_hz == 0U || tim_hz == 0U)
+  {
+    return 0U;
+  }
+  uint64_t numerator = (uint64_t)tim_hz * mode->total_cycles;
+  return (uint32_t)((numerator + (adc_hz / 2U)) / adc_hz);
+}
+
+void adcGetAcquisitionConfig(adc_acquisition_config_t *config)
+{
+  if (config == NULL)
+  {
+    return;
+  }
+
+  memset(config, 0, sizeof(*config));
+  config->resolution_bits = g_mode->bits;
+  config->total_cycles_per_adc = g_mode->total_cycles;
+  config->scan_sample_count = g_mode->scan_samples;
+  config->timer_period_ticks = TIM2->ARR + 1U;
+  config->timer_kernel_hz = adcTim2KernelClockHz();
+  uint64_t divider = (uint64_t)(TIM2->PSC + 1U) * (TIM2->ARR + 1U);
+  if (divider != 0U && config->timer_kernel_hz != 0U)
+  {
+    config->pair_trigger_hz =
+        (uint32_t)(((uint64_t)config->timer_kernel_hz + divider / 2U) / divider);
+    config->aggregate_sample_rate_hz =
+        (uint32_t)(((uint64_t)config->timer_kernel_hz * 2U + divider / 2U) /
+                   divider);
+    config->pair_period_ps = (divider * 1000000000000ULL +
+                              config->timer_kernel_hz / 2U) /
+                             config->timer_kernel_hz;
+    config->sample_period_ps = config->pair_period_ps / 2U;
+  }
+}
+
+uint64_t adcGetSampleTimePs(uint32_t sample_index)
+{
+  adc_acquisition_config_t config;
+  adcGetAcquisitionConfig(&config);
+  return (uint64_t)(sample_index / 2U) * config.pair_period_ps +
+         ((sample_index & 1U) ? config.sample_period_ps : 0U);
+}
+
+uint8_t adcGetResolution(void)
+{
+  return g_mode->bits;
+}
+
+uint32_t adcGetScanSampleCount(void)
+{
+  return g_mode->scan_samples;
+}
+
+static void adcResetHandoff(void)
+{
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+  adc_ready_buffer = ADC_BUFFER_NONE;
+  adc_processing_buffer = ADC_BUFFER_NONE;
+  debug_capture_armed = false;
+  debug_data_ready = false;
+  __set_PRIMASK(primask);
+}
+
+static bool adcStopHardware(void)
+{
+  bool ret = true;
+  ret = timStop() && ret;
+  g_timer_started = false;
+  if (hdma_adc1.State == HAL_DMA_STATE_BUSY)
+  {
+    ret = (HAL_DMA_Abort(&hdma_adc1) == HAL_OK) && ret;
+  }
+  ret = (HAL_ADC_Stop(&hadc1) == HAL_OK) && ret;
+  ret = (HAL_ADC_Stop(&hadc2) == HAL_OK) && ret;
+  adcResetHandoff();
+  return ret;
+}
+
+static bool adcConfigureMode(const adc_mode_t *mode)
+{
+  if (mode == NULL)
+  {
+    return false;
+  }
+
+  /* Rev.Y has no hidden /2 while Rev.V does. Select the programmable divider
+   * so both revisions operate at the same effective 33.333 MHz ADC clock. */
+  uint32_t prescaler = adcSiliconFixedDivider() == 1U ?
+                       ADC_CLOCK_ASYNC_DIV2 : ADC_CLOCK_ASYNC_DIV1;
+  hadc1.Init.ClockPrescaler = prescaler;
+  hadc2.Init.ClockPrescaler = prescaler;
+  hadc1.Init.Resolution = mode->hal_resolution;
+  hadc2.Init.Resolution = mode->hal_resolution;
+
+  if (HAL_ADC_Init(&hadc1) != HAL_OK || HAL_ADC_Init(&hadc2) != HAL_OK)
+  {
+    return false;
+  }
+
+  ADC_MultiModeTypeDef multimode = {0};
+  multimode.Mode = ADC_DUALMODE_INTERL;
+  multimode.DualModeData = ADC_DUALMODEDATAFORMAT_32_10_BITS;
+  multimode.TwoSamplingDelay = mode->two_sampling_delay;
+  if (HAL_ADCEx_MultiModeConfigChannel(&hadc1, &multimode) != HAL_OK)
+  {
+    return false;
+  }
+
+  uint32_t timer_ticks = adcCalculateTimerTicks(mode);
+  return timer_ticks > 0U && timSetPeriodTicks(timer_ticks);
+}
+
+static bool adcStartHardware(bool calibrate)
+{
+  bool ret = true;
+  if (calibrate)
+  {
+    ret = HAL_ADCEx_Calibration_Start(&hadc1, ADC_CALIB_OFFSET_LINEARITY,
+                                      ADC_SINGLE_ENDED) == HAL_OK;
+    ret = (HAL_ADCEx_Calibration_Start(&hadc2, ADC_CALIB_OFFSET_LINEARITY,
+                                       ADC_SINGLE_ENDED) == HAL_OK) && ret;
+  }
+
+  hdma_adc1.XferCpltCallback = adcDmaM0Cplt;
+  hdma_adc1.XferM1CpltCallback = adcDmaM1Cplt;
+  hdma_adc1.XferHalfCpltCallback = NULL;
+  hdma_adc1.XferM1HalfCpltCallback = NULL;
+
+  uint32_t dma_words = g_mode->scan_samples / 2U;
+  ret = (HAL_DMAEx_MultiBufferStart_IT(&hdma_adc1, (uint32_t)&ADC12_COMMON->CDR,
+                                        (uint32_t)adc_buf_0, (uint32_t)adc_buf_1,
+                                        dma_words) == HAL_OK) && ret;
+  ret = (HAL_ADC_Start(&hadc2) == HAL_OK) && ret;
+  ret = (HAL_ADC_Start(&hadc1) == HAL_OK) && ret;
+  __HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_OVR);
+  __HAL_ADC_CLEAR_FLAG(&hadc2, ADC_FLAG_OVR);
+  __HAL_ADC_ENABLE_IT(&hadc1, ADC_IT_OVR);
+  __HAL_ADC_ENABLE_IT(&hadc2, ADC_IT_OVR);
+
+  if (!ret)
+  {
+    adcStopHardware();
+  }
+  return ret;
+}
 
 static void adcProcessBuffer(uint16_t *buf)
 {
-  SCB_InvalidateDCache_by_Addr((uint32_t *)buf, ADC_SCAN_BUF_SIZE * sizeof(uint16_t));
-
+  uint32_t sample_count = g_mode->scan_samples;
+  SCB_InvalidateDCache_by_Addr((uint32_t *)buf, sample_count * sizeof(uint16_t));
   if (debug_capture_armed)
   {
     memcpy(debug_snapshot, buf, sizeof(debug_snapshot));
+    __DMB();
     debug_capture_armed = false;
     debug_data_ready = true;
   }
-
-  stclProcessScan(buf, ADC_SCAN_BUF_SIZE);
+  stclProcessScan(buf, sample_count);
 }
 
-/* Called only from DMA1_Stream1_IRQn. Keep this bounded and non-blocking. */
 static void adcPublishCompletedBuffer(uint8_t buffer_index)
 {
-  /* If DMA has just switched back to the buffer still being processed, the
-   * main-loop work exceeded its one-buffer (10 ms) deadline. */
-  if ((adc_processing_buffer != ADC_BUFFER_NONE) &&
-      (adc_processing_buffer != buffer_index))
+  if (adc_processing_buffer != ADC_BUFFER_NONE && adc_processing_buffer != buffer_index)
   {
     adc_deadline_miss_count++;
   }
-
-  /* Only the most recently completed target is safe. At this point an older
-   * unclaimed target is becoming active again, so discard its notification. */
   if (adc_ready_buffer != ADC_BUFFER_NONE)
   {
     adc_pending_drop_count++;
   }
-
   __DMB();
   adc_ready_buffer = buffer_index;
 }
 
-/* DMA memory target M0 (adc_buf_0) completed. */
 static void adcDmaM0Cplt(DMA_HandleTypeDef *hdma)
 {
   UNUSED(hdma);
   adcPublishCompletedBuffer(ADC_BUFFER_M0);
 }
 
-/* DMA memory target M1 (adc_buf_1) completed. */
 static void adcDmaM1Cplt(DMA_HandleTypeDef *hdma)
 {
   UNUSED(hdma);
@@ -171,77 +309,135 @@ static void adcDmaM1Cplt(DMA_HandleTypeDef *hdma)
 
 bool adcInit(void)
 {
-  bool ret = true;
-
-  /* DWT gives cycle-accurate main-loop processing time for `adc status`. */
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-  DWT->CYCCNT = 0UL;
+  DWT->CYCCNT = 0U;
   DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
-  if (HAL_ADCEx_Calibration_Start(&hadc1, ADC_CALIB_OFFSET_LINEARITY, ADC_SINGLE_ENDED) != HAL_OK)
+  g_mode = adcFindMode(stclGetConfiguredAdcResolution());
+  if (g_mode == NULL)
   {
-    ret = false;
+    g_mode = &g_modes[0];
   }
-  if (HAL_ADCEx_Calibration_Start(&hadc2, ADC_CALIB_OFFSET_LINEARITY, ADC_SINGLE_ENDED) != HAL_OK)
-  {
-    ret = false;
-  }
-
-  /* Enable both converters and arm the master's hardware-triggered regular
-   * conversion; HAL_ADC_Start() handles the master/slave split correctly on
-   * its own for dual-interleaved mode (see file header comment). Nothing
-   * actually converts until TIM2 (the hardware trigger) is started via
-   * timStart(). */
-  if (HAL_ADC_Start(&hadc2) != HAL_OK)
-  {
-    ret = false;
-  }
-  if (HAL_ADC_Start(&hadc1) != HAL_OK)
-  {
-    ret = false;
-  }
-  __HAL_ADC_ENABLE_IT(&hadc1, ADC_IT_OVR);
-  __HAL_ADC_ENABLE_IT(&hadc2, ADC_IT_OVR);
-
-  hdma_adc1.XferCpltCallback       = adcDmaM0Cplt;
-  hdma_adc1.XferM1CpltCallback     = adcDmaM1Cplt;
-  hdma_adc1.XferHalfCpltCallback   = NULL;
-  hdma_adc1.XferM1HalfCpltCallback = NULL;
-
-  if (HAL_DMAEx_MultiBufferStart_IT(&hdma_adc1, (uint32_t)&ADC12_COMMON->CDR,
-                                     (uint32_t)adc_buf_0, (uint32_t)adc_buf_1,
-                                     ADC_DMA_WORDS) != HAL_OK)
-  {
-    ret = false;
-  }
-
-  is_init = ret;
-
-  logPrintf("[%s] adcInit()\n", is_init ? "OK" : "NO");
-
+  g_init = adcConfigureMode(g_mode) && adcStartHardware(true);
+  logPrintf("[%s] adcInit() %u-bit\n", g_init ? "OK" : "E_", g_mode->bits);
 #ifdef _USE_HW_CLI
   cliAdd("adc", cliADC);
 #endif
-
-  return ret;
+  return g_init;
 }
 
 bool adcIsInit(void)
 {
-  return is_init;
+  return g_init;
+}
+
+bool adcSetResolution(uint8_t bits)
+{
+  const adc_mode_t *next = adcFindMode(bits);
+  if (!g_init || next == NULL)
+  {
+    return false;
+  }
+  if (next == g_mode)
+  {
+    return true;
+  }
+
+  stcl_reference_capture_status_t capture;
+  stclGetReferenceCaptureStatus(&capture);
+  if (stclGetLockEnable() || capture.active)
+  {
+    return false;
+  }
+
+  const adc_mode_t *previous = g_mode;
+  g_init = false;
+  adcStopHardware();
+  g_mode = next;
+  bool ret = adcConfigureMode(next) && adcStartHardware(true);
+  if (ret)
+  {
+    g_timer_started = timStart();
+    ret = g_timer_started;
+  }
+
+  if (!ret)
+  {
+    adcStopHardware();
+    g_mode = previous;
+    bool rollback = adcConfigureMode(previous) && adcStartHardware(true);
+    if (rollback)
+    {
+      g_timer_started = timStart();
+      rollback = g_timer_started;
+    }
+    g_init = rollback;
+    return false;
+  }
+
+  g_init = true;
+  adc_process_last_cycles = 0U;
+  adc_process_max_cycles = 0U;
+  stclOnAdcModeChanged(previous->bits, next->bits, next->scan_samples);
+  logPrintf("[OK] ADC mode %u-bit, %lu samples/scan\n", next->bits,
+            (unsigned long)next->scan_samples);
+  return true;
+}
+
+bool adcSuspendForFlash(void)
+{
+  if (!g_init || g_flash_suspended)
+  {
+    return false;
+  }
+  if (!adcStopHardware())
+  {
+    /* A failed stop can be partial (for example, one ADC stopped after a DMA
+     * abort error). Try to restore a complete acquisition before reporting the
+     * failed suspension to the settings layer. */
+    bool recovered = adcStartHardware(false);
+    if (recovered)
+    {
+      g_timer_started = timStart();
+      recovered = g_timer_started;
+    }
+    if (!recovered)
+    {
+      adcStopHardware();
+      g_init = false;
+    }
+    return false;
+  }
+  g_flash_suspended = true;
+  return true;
+}
+
+bool adcResumeAfterFlash(void)
+{
+  if (!g_init || !g_flash_suspended)
+  {
+    return false;
+  }
+  bool ret = adcStartHardware(false);
+  if (ret)
+  {
+    g_timer_started = timStart();
+    ret = g_timer_started;
+  }
+  g_flash_suspended = false;
+  if (!ret)
+  {
+    adcStopHardware();
+    g_init = false;
+  }
+  return ret;
 }
 
 void adcTask(void)
 {
-  uint8_t buffer_index;
-  uint32_t primask;
-  uint32_t start_cycles;
-  uint32_t end_cycles;
-
-  /* Atomically claim the one completed target published by the DMA ISR. */
-  primask = __get_PRIMASK();
+  uint32_t primask = __get_PRIMASK();
   __disable_irq();
-  buffer_index = adc_ready_buffer;
+  uint8_t buffer_index = adc_ready_buffer;
   if (buffer_index != ADC_BUFFER_NONE)
   {
     adc_ready_buffer = ADC_BUFFER_NONE;
@@ -254,13 +450,10 @@ void adcTask(void)
     return;
   }
 
-  start_cycles = DWT->CYCCNT;
-  adcProcessBuffer((buffer_index == ADC_BUFFER_M0) ? adc_buf_0 : adc_buf_1);
-  end_cycles = DWT->CYCCNT;
+  uint32_t start_cycles = DWT->CYCCNT;
+  adcProcessBuffer(buffer_index == ADC_BUFFER_M0 ? adc_buf_0 : adc_buf_1);
+  uint32_t end_cycles = DWT->CYCCNT;
 
-  /* Release the DBM target as soon as all reads are finished. Keeping the
-   * processing marker set while updating diagnostics could otherwise report a
-   * deadline miss in the few cycles between the algorithm and this store. */
   primask = __get_PRIMASK();
   __disable_irq();
   adc_processing_buffer = ADC_BUFFER_NONE;
@@ -275,112 +468,112 @@ void adcTask(void)
 
 void HAL_ADC_ErrorCallback(ADC_HandleTypeDef *hadc)
 {
-  if (((hadc == &hadc1) || (hadc == &hadc2)) &&
-      ((hadc->ErrorCode & HAL_ADC_ERROR_OVR) != 0UL))
+  if ((hadc == &hadc1 || hadc == &hadc2) &&
+      (hadc->ErrorCode & HAL_ADC_ERROR_OVR) != 0U)
   {
     adc_overrun_count++;
   }
 }
 
 #ifdef _USE_HW_CLI
-void cliADC(cli_args_t *args)
+static void cliADCPrintHelp(void)
 {
-  bool ret = true;
+  cliPrintf("adc run       - print raw samples with their time axis\n");
+  cliPrintf("adc status    - show clocks, timing and DMA diagnostics\n");
+  cliPrintf("adc mode 12|16 - switch resolution and acquisition timing\n");
+}
 
-  if (args->argc == 1 && args->isStr(0, "run") == true)
+static void cliADC(cli_args_t *args)
+{
+  if (args->argc == 1 && args->isStr(0, "run"))
   {
-    cliPrintf("ADC test: first %d raw samples, %lu.%03lu MSPS (120 ns/sample) (Ctrl+C to stop)\n",
-              ADC_DEBUG_SAMPLE_COUNT,
-              (unsigned long)(ADC_EFFECTIVE_SAMPLE_RATE_HZ / 1000000UL),
-              (unsigned long)((ADC_EFFECTIVE_SAMPLE_RATE_HZ % 1000000UL) / 1000UL));
-
+    adc_acquisition_config_t config;
+    adcGetAcquisitionConfig(&config);
+    cliPrintf("ADC: %u-bit, first %u samples, %lu.%03lu MSPS, %lu.%03lu ns/sample\n",
+              config.resolution_bits, ADC_DEBUG_SAMPLE_COUNT,
+              (unsigned long)(config.aggregate_sample_rate_hz / 1000000U),
+              (unsigned long)((config.aggregate_sample_rate_hz % 1000000U) / 1000U),
+              (unsigned long)(config.sample_period_ps / 1000U),
+              (unsigned long)(config.sample_period_ps % 1000U));
     while (cliKeepLoop())
     {
       adcTask();
       debug_data_ready = false;
       debug_capture_armed = true;
-
-      uint32_t pre_time = millis();
-      while (!debug_data_ready && (millis() - pre_time < 100))
+      uint32_t start = millis();
+      while (!debug_data_ready && (millis() - start) < 100U)
       {
         adcTask();
       }
-
-      if (debug_data_ready)
+      if (!debug_data_ready)
       {
-        cliPrintf("-------------------------\n");
-        for (int i = 0; i < ADC_DEBUG_SAMPLE_COUNT; i++)
-        {
-          uint64_t sample_time_ps = adcDebugSampleTimePs((uint32_t)i);
-          cliPrintf("%5lu.%03lu   %u\n",
-                    (unsigned long)(sample_time_ps / 1000ULL),
-                    (unsigned long)(sample_time_ps % 1000ULL),
-                    debug_snapshot[i]);
-          adcTask();
-        }
+        debug_capture_armed = false;
+        cliPrintf("ADC capture timeout -- is TIM2 running?\n");
       }
       else
       {
-        debug_capture_armed = false;
-        cliPrintf("ADC capture timeout -- is the scan trigger running?\n");
+        cliPrintf("-------------------------\n");
+        for (uint32_t i = 0U; i < ADC_DEBUG_SAMPLE_COUNT; i++)
+        {
+          uint64_t ps = adcGetSampleTimePs(i);
+          cliPrintf("%5lu.%03lu   %u\n", (unsigned long)(ps / 1000U),
+                    (unsigned long)(ps % 1000U), debug_snapshot[i]);
+          adcTask();
+        }
       }
-
-      pre_time = millis();
-      while ((millis() - pre_time < 500) && cliKeepLoop())
+      start = millis();
+      while ((millis() - start) < 500U && cliKeepLoop())
       {
         adcTask();
       }
     }
+    return;
   }
-  else if (args->argc == 1 && args->isStr(0, "status") == true)
-  {
-    uint32_t tim2_clk_hz = adcTim2KernelClockHz();
-    uint32_t pair_rate_hz = tim2_clk_hz /
-                            ((TIM2->PSC + 1UL) * (TIM2->ARR + 1UL));
-    uint32_t adc_src_hz = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_ADC);
-    uint32_t adc_prog_div = adcProgrammableClockDivider();
-    uint32_t adc_fixed_div = adcSiliconFixedDivider();
-    uint32_t adc_actual_hz = (adc_prog_div == 0UL) ? 0UL :
-                             adc_src_hz / adc_prog_div / adc_fixed_div;
 
-    cliPrintf("adc init : %s\n", is_init ? "OK" : "NO");
-    cliPrintf("silicon revision  : 0x%04lX (%s fixed /2)\n",
-              (unsigned long)HAL_GetREVID(),
-              (adc_fixed_div == 2UL) ? "with" : "without");
-    cliPrintf("ADC source/actual : %lu / %lu Hz (programmable /%lu, fixed /%lu)\n",
-              (unsigned long)adc_src_hz,
-              (unsigned long)adc_actual_hz,
-              (unsigned long)adc_prog_div,
-              (unsigned long)adc_fixed_div);
+  if (args->argc == 1 && args->isStr(0, "status"))
+  {
+    adc_acquisition_config_t config;
+    adcGetAcquisitionConfig(&config);
+    uint32_t source_hz = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_ADC);
+    cliPrintf("adc init/mode     : %s / %u-bit\n", g_init ? "OK" : "NO", config.resolution_bits);
+    cliPrintf("silicon revision  : 0x%04lX (fixed /%lu)\n",
+              (unsigned long)HAL_GetREVID(), (unsigned long)adcSiliconFixedDivider());
+    cliPrintf("ADC source/actual : %lu / %lu Hz (programmable /%lu)\n",
+              (unsigned long)source_hz, (unsigned long)adcActualClockHz(),
+              (unsigned long)adcProgrammableClockDivider());
+    cliPrintf("ADC total/delay   : %u clocks / %s clocks\n", config.total_cycles_per_adc,
+              config.resolution_bits == 12U ? "2.5" : "3.5");
     cliPrintf("TIM2 kernel/pair  : %lu / %lu Hz (PSC=%lu ARR=%lu)\n",
-              (unsigned long)tim2_clk_hz,
-              (unsigned long)pair_rate_hz,
-              (unsigned long)TIM2->PSC,
-              (unsigned long)TIM2->ARR);
-    cliPrintf("aggregate/time   : %lu Hz / 120.000 ns\n",
-              (unsigned long)(pair_rate_hz * 2UL));
-    cliPrintf("ADC overrun      : %lu\n", (unsigned long)adc_overrun_count);
-    cliPrintf("main drops/deadline: %lu / %lu\n",
-              (unsigned long)adc_pending_drop_count,
+              (unsigned long)config.timer_kernel_hz, (unsigned long)config.pair_trigger_hz,
+              (unsigned long)TIM2->PSC, (unsigned long)TIM2->ARR);
+    cliPrintf("aggregate/time    : %lu Hz / %lu.%03lu ns\n",
+              (unsigned long)config.aggregate_sample_rate_hz,
+              (unsigned long)(config.sample_period_ps / 1000U),
+              (unsigned long)(config.sample_period_ps % 1000U));
+    cliPrintf("scan samples/time : %lu / %lu.%03lu us\n",
+              (unsigned long)config.scan_sample_count,
+              (unsigned long)((config.scan_sample_count * config.sample_period_ps) / 1000000U),
+              (unsigned long)(((config.scan_sample_count * config.sample_period_ps) / 1000U) % 1000U));
+    cliPrintf("overrun/drop/deadline: %lu / %lu / %lu\n",
+              (unsigned long)adc_overrun_count, (unsigned long)adc_pending_drop_count,
               (unsigned long)adc_deadline_miss_count);
-    cliPrintf("main process us  : last=%lu max=%lu (budget=10000)\n",
-              (unsigned long)(adc_process_last_cycles / (SystemCoreClock / 1000000UL)),
-              (unsigned long)(adc_process_max_cycles / (SystemCoreClock / 1000000UL)));
-    cliPrintf("ADC12 CCR        : 0x%08lX\n", (unsigned long)ADC12_COMMON->CCR);
-  }
-  else if (args->argc == 0)
-  {
-    cliADCPrintHelp();
-  }
-  else
-  {
-    ret = false;
+    cliPrintf("main process us   : last=%lu max=%lu (budget~10000)\n",
+              (unsigned long)(adc_process_last_cycles / (SystemCoreClock / 1000000U)),
+              (unsigned long)(adc_process_max_cycles / (SystemCoreClock / 1000000U)));
+    cliPrintf("ADC12 CCR         : 0x%08lX\n", (unsigned long)ADC12_COMMON->CCR);
+    return;
   }
 
-  if (ret == false)
+  if (args->argc == 2 && args->isStr(0, "mode"))
   {
-    cliADCPrintHelp();
+    uint32_t bits = (uint32_t)args->getData(1);
+    bool ret = adcSetResolution((uint8_t)bits);
+    cliPrintf("ADC mode %lu-bit: %s%s\n", (unsigned long)bits, ret ? "OK" : "REJECTED",
+              ret ? "" : " (use 12/16 and turn lock/reference capture OFF)");
+    return;
   }
+
+  cliADCPrintHelp();
 }
 #endif
 

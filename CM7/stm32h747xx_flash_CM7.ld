@@ -205,8 +205,8 @@ SECTIONS
     . = ALIGN(4);
   } >RAM4 AT> FLASH
 
-  /* Large DMA buffers (e.g. the STCL ADC scan ping-pong pair: two 100,000-sample
-   * buffers, 400,000 bytes total) that don't fit in the 64K .non_cache region
+  /* Large DMA buffers (the STCL ADC scan ping-pong pair: two 83,334-sample
+   * buffers, about 333 KiB total) that don't fit in the 64K .non_cache region
    * (SRAM4/D3). Placed in AXI SRAM (D1, 512K, otherwise unused) which is
    * cacheable by default -- software must invalidate the D-Cache over this
    * range after each DMA transfer before reading it. */
