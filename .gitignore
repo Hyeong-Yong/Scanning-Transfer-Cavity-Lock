@@ -1,6 +1,5 @@
-build
-mx.scratch
-!.settings
-CM7/build
-CM4/build
-/tmp/
+/Firmware/build/
+/Firmware/mx.scratch/
+/Firmware/CM7/build/
+/Firmware/CM4/build/
+/Firmware/tmp/
