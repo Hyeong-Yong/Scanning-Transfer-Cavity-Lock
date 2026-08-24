@@ -37,6 +37,16 @@ typedef struct
  *
  * The multimode delay also changes (2.5 -> 3.5 ADC clocks) so the slave sample
  * remains exactly halfway between consecutive master samples. */
+/* Loop-health counters shown by the UART CLI and by the UDP GET_DIAG command. */
+typedef struct
+{
+  uint32_t overrun_count;
+  uint32_t pending_drop_count;
+  uint32_t deadline_miss_count;
+  uint32_t process_last_cycles;
+  uint32_t process_max_cycles;
+} adc_diag_t;
+
 bool adcInit(void);
 bool adcIsInit(void);
 void adcTask(void);
@@ -45,6 +55,7 @@ uint8_t adcGetResolution(void);
 uint32_t adcGetScanSampleCount(void);
 uint64_t adcGetSampleTimePs(uint32_t sample_index);
 void adcGetAcquisitionConfig(adc_acquisition_config_t *config);
+void adcGetDiagnostics(adc_diag_t *diag);
 bool adcSuspendForFlash(void);
 bool adcResumeAfterFlash(void);
 

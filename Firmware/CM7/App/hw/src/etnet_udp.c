@@ -144,6 +144,14 @@ int32_t etnetUdpWrite(uint8_t *p_data, uint32_t length)
   return (int32_t)length;
 }
 
+void etnetUdpGetStats(uint32_t *rx_packets, uint32_t *tx_packets,
+                      uint32_t *drop_packets)
+{
+  if (rx_packets != NULL)   *rx_packets = g_rx_packets;
+  if (tx_packets != NULL)   *tx_packets = g_tx_packets;
+  if (drop_packets != NULL) *drop_packets = g_rx_drops;
+}
+
 static void etnetUdpReceiveCallback(void *arg, struct udp_pcb *pcb, struct pbuf *p,
                                     const ip_addr_t *addr, u16_t port)
 {

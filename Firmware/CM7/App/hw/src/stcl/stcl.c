@@ -27,6 +27,11 @@
 #define STCL_DEFAULT_FIT_HALF_WIDTH       4U     // 9-point fit, k = -4..+4
 #define STCL_DEFAULT_THRESHOLD_12BIT      500U
 #define STCL_DEFAULT_THRESHOLD_16BIT      (STCL_DEFAULT_THRESHOLD_12BIT << 4U)
+/* Peak-edge threshold, mirroring the 160/40 high/low pair of the Arduino
+ * reference instrument: the high threshold arms a candidate, the low one
+ * bounds it and yields the per-peak sample count the PC displays. */
+#define STCL_DEFAULT_THRESHOLD_LOW_12BIT  200U
+#define STCL_DEFAULT_THRESHOLD_LOW_16BIT  (STCL_DEFAULT_THRESHOLD_LOW_12BIT << 4U)
 #define STCL_REFERENCE_CAPTURE_SAMPLES    10U
 #define STCL_MAX_FIT_HALF_WIDTH           32U
 #define STCL_MAX_GAIN_MAGNITUDE           1000000.0f
@@ -43,6 +48,8 @@ static uint32_t g_fit_half_width = STCL_DEFAULT_FIT_HALF_WIDTH;
  * space. Setting either value updates the other one automatically. */
 static uint16_t g_threshold_12bit = STCL_DEFAULT_THRESHOLD_12BIT;
 static uint16_t g_threshold_16bit = STCL_DEFAULT_THRESHOLD_16BIT;
+static uint16_t g_threshold_low_12bit = STCL_DEFAULT_THRESHOLD_LOW_12BIT;
+static uint16_t g_threshold_low_16bit = STCL_DEFAULT_THRESHOLD_LOW_16BIT;
 static uint8_t  g_adc_resolution_bits = 12U;
 static uint32_t g_scan_sample_count = HW_STCL_SCAN_BUF_SIZE_12BIT;
 static uint8_t  g_dac_mode  = STCL_DAC_MODE_EXTERNAL_8562;
@@ -54,11 +61,32 @@ static bool g_settings_loaded_from_flash = false;
 static bool g_last_save_ok = false;
 
 static stcl_pi_gains_t  g_gains = { .cavity_kp = 1.0f, .cavity_ki = 0.01f,
-                                     .laser_kp = 1.0f,  .laser_ki = 0.01f };
+                                     .laser_kp = 1.0f,  .laser_ki = 0.01f,
+                                     .laser_kd = 0.0f };
 static stcl_reference_t g_reference = { .cavity_ref = 0.0f, .laser_ref = 0.0f };
 
 static float g_cavity_integral = 0.0f;
 static float g_laser_integral  = 0.0f;
+/* Previous laser error for the derivative term. Invalidated whenever the loop
+ * stops or the setpoint moves, so re-engaging lock cannot kick the actuator
+ * with a stale difference. */
+static float g_prev_laser_error = 0.0f;
+static bool  g_prev_laser_error_valid = false;
+
+/* Waveform display envelope. stclProcessScan() and stclNetTask() both run in
+ * main-loop context, so plain (non-volatile) state is safe here. */
+static uint16_t g_wave_buf[HW_STCL_WAVEFORM_MAX_BINS];
+static uint16_t g_wave_bins_cfg = HW_STCL_WAVEFORM_DEFAULT_BINS;
+static uint16_t g_wave_interval_cfg = HW_STCL_WAVEFORM_DEFAULT_INTERVAL;
+static uint16_t g_wave_bin_count = 0U;
+static uint32_t g_wave_scan_seq = 0U;
+static uint32_t g_wave_samples_per_bin = 0U;
+static uint32_t g_wave_scan_samples = 0U;
+static uint8_t  g_wave_resolution_bits = 12U;
+static bool     g_wave_ready = false;
+static bool     g_wave_stream_enabled = false;
+static bool     g_wave_once_request = false;
+static uint32_t g_wave_scan_counter = 0U;
 
 static stcl_scan_result_t g_last_result = {0};
 static bool               g_result_ready = false;
@@ -101,10 +129,12 @@ static bool stclGainsAreValid(const stcl_pi_gains_t *gains)
 
   return isfinite(gains->cavity_kp) && isfinite(gains->cavity_ki) &&
          isfinite(gains->laser_kp) && isfinite(gains->laser_ki) &&
+         isfinite(gains->laser_kd) &&
          fabsf(gains->cavity_kp) <= STCL_MAX_GAIN_MAGNITUDE &&
          fabsf(gains->cavity_ki) <= STCL_MAX_GAIN_MAGNITUDE &&
          fabsf(gains->laser_kp) <= STCL_MAX_GAIN_MAGNITUDE &&
-         fabsf(gains->laser_ki) <= STCL_MAX_GAIN_MAGNITUDE;
+         fabsf(gains->laser_ki) <= STCL_MAX_GAIN_MAGNITUDE &&
+         fabsf(gains->laser_kd) <= STCL_MAX_GAIN_MAGNITUDE;
 }
 
 static bool stclReferenceIsValidForCount(const stcl_reference_t *ref,
@@ -153,6 +183,14 @@ static bool stclSettingsAreValid(const stcl_settings_t *settings)
       settings->threshold_12bit == 0U || settings->threshold_12bit > 4095U ||
       settings->threshold_16bit == 0U ||
       stclThreshold16To12(settings->threshold_16bit) != settings->threshold_12bit ||
+      settings->threshold_low_12bit == 0U ||
+      settings->threshold_low_12bit >= settings->threshold_12bit ||
+      settings->threshold_low_16bit == 0U ||
+      settings->threshold_low_16bit >= settings->threshold_16bit ||
+      settings->waveform_bins < 64U ||
+      settings->waveform_bins > HW_STCL_WAVEFORM_MAX_BINS ||
+      settings->waveform_interval_scans == 0U ||
+      settings->waveform_interval_scans > 1000U ||
       settings->dac_mode > STCL_DAC_MODE_EXTERNAL_8562 ||
       settings->reference_valid > 1U ||
       (settings->adc_resolution_bits != 12U && settings->adc_resolution_bits != 16U) ||
@@ -172,6 +210,10 @@ static void stclBuildSettings(stcl_settings_t *settings)
   settings->fit_half_width = g_fit_half_width;
   settings->threshold_12bit = g_threshold_12bit;
   settings->threshold_16bit = g_threshold_16bit;
+  settings->threshold_low_12bit = g_threshold_low_12bit;
+  settings->threshold_low_16bit = g_threshold_low_16bit;
+  settings->waveform_bins = g_wave_bins_cfg;
+  settings->waveform_interval_scans = g_wave_interval_cfg;
   settings->dac_mode = g_dac_mode;
   settings->reference_valid = g_reference_valid ? 1U : 0U;
   settings->adc_resolution_bits = g_adc_resolution_bits;
@@ -187,6 +229,10 @@ static void stclApplySettings(const stcl_settings_t *settings)
   g_fit_half_width = settings->fit_half_width;
   g_threshold_12bit = settings->threshold_12bit;
   g_threshold_16bit = settings->threshold_16bit;
+  g_threshold_low_12bit = settings->threshold_low_12bit;
+  g_threshold_low_16bit = settings->threshold_low_16bit;
+  g_wave_bins_cfg = settings->waveform_bins;
+  g_wave_interval_cfg = settings->waveform_interval_scans;
   g_dac_mode = settings->dac_mode;
   g_reference_valid = settings->reference_valid != 0U;
   g_adc_resolution_bits = settings->adc_resolution_bits;
@@ -203,11 +249,16 @@ static void stclApplyDefaultSettings(void)
   g_fit_half_width = STCL_DEFAULT_FIT_HALF_WIDTH;
   g_threshold_12bit = STCL_DEFAULT_THRESHOLD_12BIT;
   g_threshold_16bit = STCL_DEFAULT_THRESHOLD_16BIT;
+  g_threshold_low_12bit = STCL_DEFAULT_THRESHOLD_LOW_12BIT;
+  g_threshold_low_16bit = STCL_DEFAULT_THRESHOLD_LOW_16BIT;
+  g_wave_bins_cfg = HW_STCL_WAVEFORM_DEFAULT_BINS;
+  g_wave_interval_cfg = HW_STCL_WAVEFORM_DEFAULT_INTERVAL;
   g_adc_resolution_bits = 12U;
   g_scan_sample_count = HW_STCL_SCAN_BUF_SIZE_12BIT;
   g_dac_mode = STCL_DAC_MODE_EXTERNAL_8562;
   g_gains = (stcl_pi_gains_t){ .cavity_kp = 1.0f, .cavity_ki = 0.01f,
-                                .laser_kp = 1.0f,  .laser_ki = 0.01f };
+                                .laser_kp = 1.0f,  .laser_ki = 0.01f,
+                                .laser_kd = 0.0f };
   g_reference = (stcl_reference_t){0};
   g_reference_valid = false;
 }
@@ -223,16 +274,19 @@ static void stclMarkSettingsDirty(void)
 // resolution scan of a +-ROI window around it to pin down the true local max.
 // Returns the number of peaks found (0..STCL_PEAKS_PER_HALF) in time order.
 // ---------------------------------------------------------------------------
-static int stclFindPeaks(const uint16_t *buf, int start, int end, int *idx_out)
+static int stclFindPeaks(const uint16_t *buf, int start, int end, int *idx_out,
+                         uint16_t *points_out)
 {
   int found = 0;
   int cursor = start;
-  uint32_t effective_threshold = (g_adc_resolution_bits == 16U) ?
-                                 g_threshold_16bit : g_threshold_12bit;
+  uint32_t threshold_high = (g_adc_resolution_bits == 16U) ?
+                            g_threshold_16bit : g_threshold_12bit;
+  uint32_t threshold_low  = (g_adc_resolution_bits == 16U) ?
+                            g_threshold_low_16bit : g_threshold_low_12bit;
 
   while (cursor < end && found < STCL_PEAKS_PER_HALF)
   {
-    while (cursor < end && buf[cursor] < effective_threshold)
+    while (cursor < end && buf[cursor] < threshold_high)
     {
       cursor += (int)g_stride;
     }
@@ -257,11 +311,38 @@ static int stclFindPeaks(const uint16_t *buf, int start, int end, int *idx_out)
       }
     }
 
+    /* Walk out from the vertex while the signal stays above the low threshold
+     * to measure the peak width in samples, the "points per peak" readout of
+     * the reference instrument. The walk is capped at one ROI half-width per
+     * side: with a low threshold set under the noise floor an uncapped walk
+     * would run the whole half-scan and blow the 10 ms budget. */
+    int walk_limit = (int)g_roi_half_width;
+    int edge_lo = max_idx;
+    while (edge_lo > start && (max_idx - edge_lo) < walk_limit &&
+           buf[edge_lo - 1] >= threshold_low)
+    {
+      edge_lo--;
+    }
+    int edge_hi = max_idx;
+    while ((edge_hi + 1) < end && (edge_hi - max_idx) < walk_limit &&
+           buf[edge_hi + 1] >= threshold_low)
+    {
+      edge_hi++;
+    }
+
+    if (points_out != NULL)
+    {
+      points_out[found] = (uint16_t)(edge_hi - edge_lo + 1);
+    }
     idx_out[found++] = max_idx;
-    cursor = roi_hi;
-    /* A broad peak may still be above threshold at the far edge of the ROI.
-     * Skip its tail so the same physical peak is not reported twice. */
-    while (cursor < end && buf[cursor] >= effective_threshold)
+
+    /* Resume past this peak, never before the ROI end, so the stride scan cannot
+     * re-arm inside the window we just searched. The tail skip tests the HIGH
+     * threshold on purpose: skipping while above the LOW threshold would run to
+     * the end of the half whenever the noise floor sits above it, and the
+     * remaining peaks of the scan would silently disappear. */
+    cursor = (edge_hi + 1 > roi_hi) ? (edge_hi + 1) : roi_hi;
+    while (cursor < end && buf[cursor] >= threshold_high)
     {
       cursor += (int)g_stride;
     }
@@ -366,8 +447,10 @@ void stclProcessScan(const uint16_t *buf, uint32_t len)
 
   int up_idx[STCL_PEAKS_PER_HALF];
   int dn_idx[STCL_PEAKS_PER_HALF];
-  int n_up = stclFindPeaks(buf, 0, (int)half, up_idx);
-  int n_dn = stclFindPeaks(buf, (int)half, (int)len, dn_idx);
+  uint16_t up_points[STCL_PEAKS_PER_HALF] = {0};
+  uint16_t dn_points[STCL_PEAKS_PER_HALF] = {0};
+  int n_up = stclFindPeaks(buf, 0, (int)half, up_idx, up_points);
+  int n_dn = stclFindPeaks(buf, (int)half, (int)len, dn_idx, dn_points);
 
   stcl_scan_result_t r = {0};
   r.scan_seq = ++g_scan_seq;
@@ -382,6 +465,9 @@ void stclProcessScan(const uint16_t *buf, uint32_t len)
     r.t_m1_up = stclFitPeak(buf, 0, (int)half, up_idx[0]);
     r.t_s_up  = stclFitPeak(buf, 0, (int)half, up_idx[1]);
     r.t_m2_up = stclFitPeak(buf, 0, (int)half, up_idx[2]);
+    r.peak_points[0] = up_points[0];
+    r.peak_points[1] = up_points[1];
+    r.peak_points[2] = up_points[2];
     r.peaks_valid |= 0x07;
 
     if (r.t_m2_up != r.t_m1_up)
@@ -398,6 +484,11 @@ void stclProcessScan(const uint16_t *buf, uint32_t len)
     r.t_m2_dn = stclFitPeak(buf, (int)half, (int)len, dn_idx[0]);
     r.t_s_dn  = stclFitPeak(buf, (int)half, (int)len, dn_idx[1]);
     r.t_m1_dn = stclFitPeak(buf, (int)half, (int)len, dn_idx[2]);
+    /* The down half is found in time order M2, S, M1; reorder it here so the
+     * reported arrays and bits use the same M1, S, M2 order as the up half. */
+    r.peak_points[3] = dn_points[2];
+    r.peak_points[4] = dn_points[1];
+    r.peak_points[5] = dn_points[0];
     r.peaks_valid |= 0x38;
 
     if (r.t_m1_dn != r.t_m2_dn)
@@ -483,6 +574,7 @@ void stclProcessScan(const uint16_t *buf, uint32_t len)
   {
     g_cavity_integral = 0.0f;
     g_laser_integral  = 0.0f;
+    g_prev_laser_error_valid = false;
     r.cavity_out_mv = STCL_DEFAULT_OFFSET_MV;
     r.laser_out_mv  = STCL_DEFAULT_OFFSET_MV;
 
@@ -492,6 +584,7 @@ void stclProcessScan(const uint16_t *buf, uint32_t len)
   else if (have_up && have_dn)
   {
     float cavity_error = g_reference.cavity_ref - cavity_pos;
+    r.cavity_error = cavity_error;
     g_cavity_integral = stclClampF(g_cavity_integral + cavity_error,
                                     -STCL_ANTI_WINDUP_LIMIT, STCL_ANTI_WINDUP_LIMIT);
     float cavity_ctrl = g_gains.cavity_kp * cavity_error + g_gains.cavity_ki * g_cavity_integral;
@@ -507,9 +600,20 @@ void stclProcessScan(const uint16_t *buf, uint32_t len)
       laser_target += compGetReferenceCorrection();
     }
     float laser_error = laser_target - r.r_final;
+    r.laser_error = laser_error;
     g_laser_integral = stclClampF(g_laser_integral + laser_error,
                                    -STCL_ANTI_WINDUP_LIMIT, STCL_ANTI_WINDUP_LIMIT);
-    float laser_ctrl = g_gains.laser_kp * laser_error + g_gains.laser_ki * g_laser_integral;
+    /* Derivative on the measurement error, one scan apart. Skipped on the first
+     * scan after lock so a step from a stale error cannot hit the actuator. */
+    float laser_derivative = 0.0f;
+    if (g_prev_laser_error_valid)
+    {
+      laser_derivative = g_gains.laser_kd * (laser_error - g_prev_laser_error);
+    }
+    g_prev_laser_error = laser_error;
+    g_prev_laser_error_valid = true;
+    float laser_ctrl = g_gains.laser_kp * laser_error +
+                       g_gains.laser_ki * g_laser_integral + laser_derivative;
     r.laser_out_mv = stclClampF(STCL_DEFAULT_OFFSET_MV + laser_ctrl,
                                  -STCL_OUTPUT_LIMIT_MV, STCL_OUTPUT_LIMIT_MV);
 
@@ -524,6 +628,58 @@ void stclProcessScan(const uint16_t *buf, uint32_t len)
      * transient incomplete scan instead. */
     r.cavity_out_mv = g_last_result.cavity_out_mv;
     r.laser_out_mv  = g_last_result.laser_out_mv;
+    r.cavity_error  = g_last_result.cavity_error;
+    r.laser_error   = g_last_result.laser_error;
+  }
+
+  r.cavity_integral = g_cavity_integral;
+  r.laser_integral  = g_laser_integral;
+
+  /* Display envelope, built while the DMA buffer is still ours. One pass over
+   * the scan is far more expensive than the strided peak search, so it runs
+   * only on request or every waveform_interval_scans-th scan, and never while a
+   * previous snapshot is still being shipped out by the UDP layer. */
+  bool want_wave = g_wave_once_request;
+  if (!want_wave && g_wave_stream_enabled)
+  {
+    g_wave_scan_counter++;
+    if (g_wave_scan_counter >= g_wave_interval_cfg)
+    {
+      g_wave_scan_counter = 0U;
+      want_wave = true;
+    }
+  }
+  if (want_wave && !g_wave_ready)
+  {
+    uint32_t bins = g_wave_bins_cfg;
+    if (bins > HW_STCL_WAVEFORM_MAX_BINS) bins = HW_STCL_WAVEFORM_MAX_BINS;
+    if (bins > len)                       bins = len;
+    if (bins > 0U)
+    {
+      for (uint32_t i = 0U; i < bins; i++)
+      {
+        /* Exact 64-bit tiling: every sample of the scan lands in exactly one
+         * bin even when len is not a multiple of bins, so the PC time axis
+         * has no uncovered tail. */
+        uint32_t lo = (uint32_t)(((uint64_t)i * len) / bins);
+        uint32_t hi = (uint32_t)(((uint64_t)(i + 1U) * len) / bins);
+        if (hi <= lo) hi = lo + 1U;
+        if (hi > len) hi = len;
+        uint16_t peak = buf[lo];
+        for (uint32_t k = lo + 1U; k < hi; k++)
+        {
+          if (buf[k] > peak) peak = buf[k];   // max, not decimation: keep narrow peaks
+        }
+        g_wave_buf[i] = peak;
+      }
+      g_wave_bin_count = (uint16_t)bins;
+      g_wave_scan_seq = r.scan_seq;
+      g_wave_samples_per_bin = len / bins;
+      g_wave_scan_samples = len;
+      g_wave_resolution_bits = g_adc_resolution_bits;
+      g_wave_ready = true;
+      g_wave_once_request = false;
+    }
   }
 
   g_last_result  = r;
@@ -642,6 +798,7 @@ bool stclSetReference(const stcl_reference_t *ref)
   g_reference_valid = true;
   g_cavity_integral = 0.0f;
   g_laser_integral = 0.0f;
+  g_prev_laser_error_valid = false;   // the error just stepped; do not differentiate it
   stclMarkSettingsDirty();
   return true;
 }
@@ -743,6 +900,21 @@ bool stclSetThreshold(uint16_t threshold)
     g_threshold_12bit = threshold;
     g_threshold_16bit = stclThreshold12To16(threshold);
   }
+
+  /* The low threshold must stay strictly below the high one, otherwise the
+   * peak-width walk can never terminate on a real peak. Pull it down with the
+   * high threshold rather than rejecting the command. */
+  if (g_threshold_low_12bit >= g_threshold_12bit)
+  {
+    g_threshold_low_12bit = (uint16_t)(g_threshold_12bit > 1U ?
+                                       g_threshold_12bit - 1U : 1U);
+    g_threshold_low_16bit = stclThreshold12To16(g_threshold_low_12bit);
+  }
+  if (g_threshold_low_16bit >= g_threshold_16bit)
+  {
+    g_threshold_low_16bit = (uint16_t)(g_threshold_16bit > 1U ?
+                                       g_threshold_16bit - 1U : 1U);
+  }
   stclMarkSettingsDirty();
   return true;
 }
@@ -763,6 +935,143 @@ void stclGetThresholds(uint16_t *threshold_12bit, uint16_t *threshold_16bit)
   {
     *threshold_16bit = g_threshold_16bit;
   }
+}
+
+uint16_t stclGetThresholdLow(void)
+{
+  return (g_adc_resolution_bits == 16U) ?
+         g_threshold_low_16bit : g_threshold_low_12bit;
+}
+
+void stclGetThresholdsLow(uint16_t *low_12bit, uint16_t *low_16bit)
+{
+  if (low_12bit != NULL) *low_12bit = g_threshold_low_12bit;
+  if (low_16bit != NULL) *low_16bit = g_threshold_low_16bit;
+}
+
+bool stclSetThresholdPair(uint16_t threshold_high, uint16_t threshold_low)
+{
+  uint16_t limit = (g_adc_resolution_bits == 16U) ? 65535U : 4095U;
+
+  if (g_reference_capture.active || threshold_low == 0U ||
+      threshold_high <= threshold_low || threshold_high > limit)
+  {
+    return false;
+  }
+
+  if (g_adc_resolution_bits == 16U)
+  {
+    g_threshold_16bit     = threshold_high;
+    g_threshold_12bit     = stclThreshold16To12(threshold_high);
+    g_threshold_low_16bit = threshold_low;
+    g_threshold_low_12bit = stclThreshold16To12(threshold_low);
+  }
+  else
+  {
+    g_threshold_12bit     = threshold_high;
+    g_threshold_16bit     = stclThreshold12To16(threshold_high);
+    g_threshold_low_12bit = threshold_low;
+    g_threshold_low_16bit = stclThreshold12To16(threshold_low);
+  }
+
+  /* The two code-space representations are rounded independently, so a pair
+   * that is strictly ordered in the active space can tie in the other one.
+   * Fix the inactive representation instead of rejecting a valid request. */
+  if (g_threshold_low_12bit >= g_threshold_12bit)
+  {
+    g_threshold_low_12bit = (uint16_t)(g_threshold_12bit > 1U ?
+                                       g_threshold_12bit - 1U : 1U);
+  }
+  if (g_threshold_low_16bit >= g_threshold_16bit)
+  {
+    g_threshold_low_16bit = (uint16_t)(g_threshold_16bit > 1U ?
+                                       g_threshold_16bit - 1U : 1U);
+  }
+  stclMarkSettingsDirty();
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Waveform display envelope
+// ---------------------------------------------------------------------------
+bool stclSetWaveformConfig(uint16_t bins, uint16_t interval_scans)
+{
+  uint16_t new_bins = (bins == 0U) ? g_wave_bins_cfg : bins;
+  uint16_t new_interval = (interval_scans == 0U) ? g_wave_interval_cfg : interval_scans;
+
+  /* Clamped, never rejected: the PC sends whatever the operator typed and the
+   * board reports back what it actually applied in STATUS. */
+  if (new_bins < 64U)                        new_bins = 64U;
+  if (new_bins > HW_STCL_WAVEFORM_MAX_BINS)  new_bins = HW_STCL_WAVEFORM_MAX_BINS;
+  new_bins = (uint16_t)(new_bins & ~7U);
+  if (new_interval > 1000U)                  new_interval = 1000U;
+
+  g_wave_bins_cfg = new_bins;
+  g_wave_interval_cfg = new_interval;
+  g_wave_scan_counter = 0U;
+  g_wave_ready = false;          // a partly shipped snapshot has the old bin count
+  stclMarkSettingsDirty();
+  return true;
+}
+
+void stclGetWaveformConfig(uint16_t *bins, uint16_t *interval_scans)
+{
+  if (bins != NULL)           *bins = g_wave_bins_cfg;
+  if (interval_scans != NULL) *interval_scans = g_wave_interval_cfg;
+}
+
+void stclSetWaveformStreamEnabled(bool enable)
+{
+  g_wave_stream_enabled = enable;
+  g_wave_scan_counter = 0U;
+  if (!enable)
+  {
+    g_wave_once_request = false;
+    g_wave_ready = false;
+  }
+}
+
+bool stclGetWaveformStreamEnabled(void)
+{
+  return g_wave_stream_enabled;
+}
+
+void stclRequestWaveformOnce(void)
+{
+  g_wave_once_request = true;
+}
+
+bool stclWaveformSnapshotReady(void)
+{
+  return g_wave_ready;
+}
+
+const uint16_t *stclWaveformSnapshotGet(uint16_t *bin_count, uint32_t *scan_seq,
+                                        uint32_t *samples_per_bin,
+                                        uint32_t *scan_samples,
+                                        uint8_t *resolution_bits)
+{
+  if (!g_wave_ready)
+  {
+    return NULL;
+  }
+
+  if (bin_count != NULL)       *bin_count = g_wave_bin_count;
+  if (scan_seq != NULL)        *scan_seq = g_wave_scan_seq;
+  if (samples_per_bin != NULL) *samples_per_bin = g_wave_samples_per_bin;
+  if (scan_samples != NULL)    *scan_samples = g_wave_scan_samples;
+  if (resolution_bits != NULL) *resolution_bits = g_wave_resolution_bits;
+  return g_wave_buf;
+}
+
+void stclWaveformSnapshotRelease(void)
+{
+  g_wave_ready = false;
+}
+
+uint32_t stclGetScanSeq(void)
+{
+  return g_scan_seq;
 }
 
 bool stclSetPeakSearchConfig(uint32_t stride, uint32_t roi_half_width,
@@ -955,6 +1264,9 @@ void stclOnAdcModeChanged(uint8_t old_bits, uint8_t new_bits,
   g_laser_integral = 0.0f;
   g_last_result = (stcl_scan_result_t){0};
   g_result_ready = false;
+  g_prev_laser_error_valid = false;
+  g_wave_ready = false;          // the snapshot belongs to the previous time base
+  g_wave_scan_counter = 0U;
   stclDacWriteAllSafe();
   stclMarkSettingsDirty();
 }
@@ -994,11 +1306,16 @@ void cliStcl(cli_args_t *args)
     cliPrintf("search  : stride=%lu roi_half=%lu fit_half=%lu\n",
               (unsigned long)g_stride, (unsigned long)g_roi_half_width,
               (unsigned long)g_fit_half_width);
-    cliPrintf("threshold: 12-bit=%u, 16-bit=%u, active=%u (%u-bit LSB)\n",
-              g_threshold_12bit, g_threshold_16bit, stclGetThreshold(),
-              g_adc_resolution_bits);
-    cliPrintf("gains   : cavity(Kp=%.4f Ki=%.4f) laser(Kp=%.4f Ki=%.4f)\n",
-               g_gains.cavity_kp, g_gains.cavity_ki, g_gains.laser_kp, g_gains.laser_ki);
+    cliPrintf("threshold: high 12/16-bit=%u/%u, low 12/16-bit=%u/%u, active high/low=%u/%u (%u-bit LSB)\n",
+              g_threshold_12bit, g_threshold_16bit,
+              g_threshold_low_12bit, g_threshold_low_16bit,
+              stclGetThreshold(), stclGetThresholdLow(), g_adc_resolution_bits);
+    cliPrintf("gains   : cavity(Kp=%.4f Ki=%.4f) laser(Kp=%.4f Ki=%.4f Kd=%.4f)\n",
+               g_gains.cavity_kp, g_gains.cavity_ki, g_gains.laser_kp,
+               g_gains.laser_ki, g_gains.laser_kd);
+    cliPrintf("wave    : bins=%u interval=%u scans stream=%s\n",
+              g_wave_bins_cfg, g_wave_interval_cfg,
+              g_wave_stream_enabled ? "on" : "off");
     cliPrintf("ref     : cavity=%.4f laser=%.6f capture=%u/%u%s\n",
               g_reference.cavity_ref, g_reference.laser_ref,
               capture.samples_collected, capture.target_samples,
@@ -1048,16 +1365,20 @@ void cliStcl(cli_args_t *args)
   }
   else if (args->argc == 1 && args->isStr(0, "gains") == true)
   {
-    cliPrintf("gains : cavity(Kp=%.4f Ki=%.4f) laser(Kp=%.4f Ki=%.4f)\n",
-               g_gains.cavity_kp, g_gains.cavity_ki, g_gains.laser_kp, g_gains.laser_ki);
+    cliPrintf("gains : cavity(Kp=%.4f Ki=%.4f) laser(Kp=%.4f Ki=%.4f Kd=%.4f)\n",
+               g_gains.cavity_kp, g_gains.cavity_ki, g_gains.laser_kp,
+               g_gains.laser_ki, g_gains.laser_kd);
   }
-  else if (args->argc == 5 && args->isStr(0, "gains") == true)
+  else if ((args->argc == 5 || args->argc == 6) && args->isStr(0, "gains") == true)
   {
-    stcl_pi_gains_t gains;
+    /* Zero-initialised, then every field written: a partially filled struct
+     * would carry a stack value into laser_kd on the 4-argument form. */
+    stcl_pi_gains_t gains = {0};
     gains.cavity_kp = args->getFloat(1);
     gains.cavity_ki = args->getFloat(2);
     gains.laser_kp  = args->getFloat(3);
     gains.laser_ki  = args->getFloat(4);
+    gains.laser_kd  = (args->argc == 6) ? args->getFloat(5) : g_gains.laser_kd;
     ret = stclSetPiGains(&gains);
     if (ret)
     {
@@ -1137,9 +1458,48 @@ void cliStcl(cli_args_t *args)
   }
   else if (args->argc == 1 && args->isStr(0, "threshold") == true)
   {
-    cliPrintf("threshold : 12-bit=%u, 16-bit=%u, active=%u (%u-bit LSB)\n",
-              g_threshold_12bit, g_threshold_16bit, stclGetThreshold(),
-              g_adc_resolution_bits);
+    cliPrintf("threshold : high 12/16-bit=%u/%u, low 12/16-bit=%u/%u\n",
+              g_threshold_12bit, g_threshold_16bit,
+              g_threshold_low_12bit, g_threshold_low_16bit);
+    cliPrintf("threshold : active high=%u low=%u (%u-bit LSB)\n",
+              stclGetThreshold(), stclGetThresholdLow(), g_adc_resolution_bits);
+  }
+  else if (args->argc == 3 && args->isStr(0, "threshold") == true)
+  {
+    uint32_t high_value = (uint32_t)args->getData(1);
+    uint32_t low_value  = (uint32_t)args->getData(2);
+    ret = high_value <= UINT16_MAX && low_value <= UINT16_MAX &&
+          stclSetThresholdPair((uint16_t)high_value, (uint16_t)low_value);
+    if (ret)
+    {
+      cliPrintf("threshold set : high=%u low=%u (%u-bit); flash save pending\n",
+                stclGetThreshold(), stclGetThresholdLow(), g_adc_resolution_bits);
+    }
+    else
+    {
+      cliPrintf("threshold rejected: need 1 <= low < high <= %u; capture must be idle\n",
+                g_adc_resolution_bits == 16U ? 65535U : 4095U);
+    }
+  }
+  else if (args->argc == 3 && args->isStr(0, "wave") == true)
+  {
+    uint32_t bins = (uint32_t)args->getData(1);
+    uint32_t interval = (uint32_t)args->getData(2);
+    ret = bins <= UINT16_MAX && interval <= UINT16_MAX &&
+          stclSetWaveformConfig((uint16_t)bins, (uint16_t)interval);
+    cliPrintf("wave : bins=%u interval=%u scans (values are clamped, not rejected)\n",
+              g_wave_bins_cfg, g_wave_interval_cfg);
+  }
+  else if (args->argc == 2 && args->isStr(0, "wave") == true)
+  {
+    if (args->isStr(1, "on") == true)       stclSetWaveformStreamEnabled(true);
+    else if (args->isStr(1, "off") == true) stclSetWaveformStreamEnabled(false);
+    else if (args->isStr(1, "once") == true) stclRequestWaveformOnce();
+    else show_help = true;
+    if (!show_help)
+    {
+      cliPrintf("wave stream : %s\n", g_wave_stream_enabled ? "on" : "off");
+    }
   }
   else if (args->argc == 2 && args->isStr(0, "threshold") == true)
   {
@@ -1193,7 +1553,7 @@ void cliStcl(cli_args_t *args)
     cliPrintf("stcl lock on|off\n");
     cliPrintf("stcl DACmode internal|external\n");
     cliPrintf("stcl gains                                     - show PI gains\n");
-    cliPrintf("stcl gains <cavity_kp> <cavity_ki> <laser_kp> <laser_ki> - set PI gains\n");
+    cliPrintf("stcl gains <cavity_kp> <cavity_ki> <laser_kp> <laser_ki> [laser_kd] - set PI(D) gains\n");
     cliPrintf("stcl ref                                        - show references\n");
     cliPrintf("stcl ref capture                                - average 10 valid scans and save\n");
     cliPrintf("stcl ref cancel                                 - cancel capture\n");
@@ -1201,7 +1561,10 @@ void cliStcl(cli_args_t *args)
     cliPrintf("stcl search                                     - show stride/ROI/fit widths\n");
     cliPrintf("stcl search <stride> <roi_half> <fit_half>      - set and save search config\n");
     cliPrintf("stcl threshold                                  - show peak threshold\n");
-    cliPrintf("stcl threshold <value>                          - set threshold in active ADC LSB\n");
+    cliPrintf("stcl threshold <value>                          - set high threshold in active ADC LSB\n");
+    cliPrintf("stcl threshold <high> <low>                     - set the high/low threshold pair\n");
+    cliPrintf("stcl wave <bins> <interval_scans>               - waveform envelope config\n");
+    cliPrintf("stcl wave on|off|once                           - waveform streaming to the PC\n");
     cliPrintf("stcl config save|load|defaults\n");
   }
 }

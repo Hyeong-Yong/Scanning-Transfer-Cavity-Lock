@@ -82,7 +82,7 @@ enum
 };
 
 #define STCL_UART_BUF_MAX   HW_STCL_UART_PKT_BUF_MAX
-#define STCL_STATUS_DATA_SIZE  55U
+#define STCL_STATUS_DATA_SIZE  59U   /* +4: laser_kd was added to stcl_pi_gains_t */
 
 _Static_assert(STCL_STATUS_DATA_SIZE + 7U <= STCL_UART_BUF_MAX,
                "STCL status frame exceeds the protocol buffer");

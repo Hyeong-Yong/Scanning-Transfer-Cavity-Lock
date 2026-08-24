@@ -21,6 +21,8 @@ uint32_t etnetUdpAvailable(void);
 bool     etnetUdpFlush(void);
 bool     etnetUdpRead(uint8_t *p_data, uint32_t length);
 int32_t  etnetUdpWrite(uint8_t *p_data, uint32_t length);
+void     etnetUdpGetStats(uint32_t *rx_packets, uint32_t *tx_packets,
+                          uint32_t *drop_packets);
 
 #endif
 

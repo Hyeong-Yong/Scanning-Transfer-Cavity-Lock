@@ -1,23 +1,38 @@
-namespace OCTOVT_ETHERNET_IEC61850
+namespace StclMonitor
 {
     internal static class Program
     {
-
-        /// <summary>
-        ///  The main entry point for the application.
-        /// </summary>
         [STAThread]
-        static void Main()
+        private static void Main()
         {
-            // To customize application configuration such as set high DPI settings or default font,
-            // see https://aka.ms/applicationconfiguration.
-            ApplicationConfiguration.Initialize();
+            // Set the DPI mode before any window exists; after that it is ignored.
+            // ApplicationHighDpiMode in the csproj says the same thing to the SDK, but
+            // this call does not depend on the source generator having run.
+            Application.SetHighDpiMode(HighDpiMode.SystemAware);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
 
-            // 저장해 둔 OVT 교정 계수를 화면이 만들어지기 전에 복원한다.
-            OCTOVT_ETHERNET_IEC61850.Parameters.OvtCalibParameters.LoadFromConfig();
+            // A stray exception on the UI thread should name itself, not vanish behind the
+            // default "continue / quit" dialog with no context.
+            Application.ThreadException += OnThreadException;
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
 
             Application.Run(new MainForm());
         }
 
+        private static void OnThreadException(object sender, System.Threading.ThreadExceptionEventArgs e)
+        {
+            try
+            {
+                MessageBox.Show("Unhandled UI error:" + Environment.NewLine + Environment.NewLine
+                                + e.Exception.Message,
+                                "Scanning Transfer Cavity Lock Monitor",
+                                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            catch (Exception)
+            {
+                // Nothing useful left to do if even the message box fails.
+            }
+        }
     }
 }

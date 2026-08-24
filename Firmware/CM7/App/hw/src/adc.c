@@ -326,6 +326,23 @@ bool adcInit(void)
   return g_init;
 }
 
+void adcGetDiagnostics(adc_diag_t *diag)
+{
+  if (diag == NULL)
+  {
+    return;
+  }
+
+  /* Copied one field at a time from volatile counters: the DMA/ADC ISRs may
+   * bump any of them between reads, and a torn snapshot of a monitoring
+   * counter is harmless, whereas disabling interrupts here would not be. */
+  diag->overrun_count       = adc_overrun_count;
+  diag->pending_drop_count  = adc_pending_drop_count;
+  diag->deadline_miss_count = adc_deadline_miss_count;
+  diag->process_last_cycles = adc_process_last_cycles;
+  diag->process_max_cycles  = adc_process_max_cycles;
+}
+
 bool adcIsInit(void)
 {
   return g_init;

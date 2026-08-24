@@ -1,4 +1,9 @@
 {
+    // 디버그 대상은 반드시 CMake 프리셋이 실제로 만드는 산출물이어야 합니다.
+    // preBuild(st-stm32-ide-debug-launch.build)는 Debug 프리셋을 빌드하고,
+    // 그 결과물은 CM7/build/Debug/ 에 생깁니다.
+    // (CM7/build/*.elf 는 옛 폴더 stm32h747_STCL 에서 만들어진 잔여물이라
+    //  로드하면 디버거가 없어진 경로의 옛 소스를 찾습니다.)
     "version": "0.2.0",
     "configurations": [
         {
@@ -15,39 +20,34 @@
             "svdPath": "C:/ST/STM32CubeCLT_1.18.0/STMicroelectronics_CMSIS_SVD/STM32H747_CM7.svd", // SVD file for CM7 core
             "imagesAndSymbols": [
                 {
-                    "imageFileName": "${workspaceFolder}/CM4/build/stm32h747_cm4.elf" // Loads the CM4.elf image
-                },
-                {
-                    "imageFileName": "${workspaceFolder}/CM7/build/stm32h747_cm7.elf" // Loads the CM7.elf image
+                    // 이 프로젝트는 mx-generated.cmake 에서 CM7_ONLY 로 설정되어 있고
+                    // CM7 앱이 HSEM 으로 CM4 를 깨우지도 않으므로 CM4 이미지는 로드하지 않습니다.
+                    "imageFileName": "${workspaceFolder}/CM7/build/Debug/stm32h747_CM7.elf" // Debug 프리셋 산출물
                 }
             ],
             "verbose": false // Disables verbose logging
-        },
-        {
-            "name": "CM4_Debug",
-            "type": "stlinkgdbtarget",
-            "request": "launch",
-            "deviceName": "STM32H747XIH6",
-            "deviceCore": "Cortex-M4",
-            "cwd": "${workspaceFolder}",
-            "runEntry": "main",
-            "serverShared": true,
-            "serverApID": "3", // Specifies the Access Port ID for the CM4 core (core selection)
-            "serverPort": "61239", // Port for the GDB server to connect (must be unique if running multiple sessions)
-            "serverReset": "None", // No reset when starting this debug session
-            "svdPath": "C:/ST/STM32CubeCLT_1.18.0/STMicroelectronics_CMSIS_SVD/STM32H747_CM4.svd", // SVD file for CM4 core
-            "imagesAndSymbols": [
-                {
-                    "symbolFileName": "${workspaceFolder}/CM4/build/stm32h747_cm4.elf" // Loads the CM4.elf symbols
-                }
-            ],
-            "verbose": false
         }
-    ],
-    "compounds": [ // Compound configurations allow (attempted) simultaneous debug sessions
-    {
-      "name": "DualCore_Debug",
-      "configurations": ["CM7_Debug", "CM4_Debug"] // List of configurations to launch together
-    }
-  ]
+        // CM4 는 현재 빌드 컨텍스트(CM7_ONLY)에서 빌드되지 않으므로 디버그 설정을 비활성화해 두었습니다.
+        // CM4 를 다시 쓰려면 mx-generated.cmake 에 CM4 ExternalProject 를 되살려
+        // CM4/build/Debug/stm32h747_CM4.elf 를 만든 뒤 아래 블록을 되살리세요.
+        // ,{
+        //     "name": "CM4_Debug",
+        //     "type": "stlinkgdbtarget",
+        //     "request": "launch",
+        //     "deviceName": "STM32H747XIH6",
+        //     "deviceCore": "Cortex-M4",
+        //     "cwd": "${workspaceFolder}",
+        //     "runEntry": "main",
+        //     "serverShared": true,
+        //     "serverApID": "3",
+        //     "serverPort": "61239",
+        //     "serverReset": "None",
+        //     "svdPath": "C:/ST/STM32CubeCLT_1.18.0/STMicroelectronics_CMSIS_SVD/STM32H747_CM4.svd",
+        //     "imagesAndSymbols": [
+        //         { "symbolFileName": "${workspaceFolder}/CM4/build/Debug/stm32h747_CM4.elf" }
+        //     ],
+        //     "verbose": false
+        // }
+    ]
+    // ,"compounds": [ { "name": "DualCore_Debug", "configurations": ["CM7_Debug", "CM4_Debug"] } ]
 }

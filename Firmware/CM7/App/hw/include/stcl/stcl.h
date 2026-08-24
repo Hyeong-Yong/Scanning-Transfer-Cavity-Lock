@@ -41,6 +41,10 @@ typedef struct
   float cavity_ki;
   float laser_kp;
   float laser_ki;
+  /* Derivative term on the laser (ratio) error only, matching the LabVIEW
+   * front panel of the reference instrument. The scan period is fixed at
+   * 10 ms, so dt is folded into the gain instead of being divided out. */
+  float laser_kd;
 } stcl_pi_gains_t;
 
 typedef struct
@@ -57,12 +61,16 @@ typedef struct
   uint32_t stride;
   uint32_t roi_half_width;
   uint32_t fit_half_width;
-  uint16_t threshold_12bit;
+  uint16_t threshold_12bit;         // peak-detect (high) threshold
   uint16_t threshold_16bit;
+  uint16_t threshold_low_12bit;     // peak-edge (low) threshold, hysteresis
+  uint16_t threshold_low_16bit;
   uint8_t  dac_mode;
   uint8_t  reference_valid;
   uint8_t  adc_resolution_bits;
   uint8_t  reserved;
+  uint16_t waveform_bins;
+  uint16_t waveform_interval_scans;
   stcl_pi_gains_t gains;
   stcl_reference_t reference;
 } stcl_settings_t;
@@ -95,9 +103,21 @@ typedef struct
   float    cavity_out_mv;
   float    laser_out_mv;
   uint8_t  lock_enable;
-  uint8_t  peaks_valid;   // bit0..2 = up M1/S/M2 found, bit3..5 = down M2/S/M1 found
+  /* bit0..2 = up M1/S/M2, bit3..5 = down M1/S/M2. The down half is searched in
+   * time order (M2, S, M1) but reordered here, so every array and bit field in
+   * this struct and on the wire uses the same M1, S, M2 order per half. */
+  uint8_t  peaks_valid;
   uint32_t scan_seq;
   float    cavity_pos;    // M1 down-scan mirrored into up-scan coordinates, then averaged
+  /* Everything above this line is frozen: stcl_uart.c copies the leading 11
+   * floats out of this struct directly and static-asserts their offset. New
+   * fields are appended below. */
+  float    cavity_error;      // cavity_ref - cavity_pos, sample ticks
+  float    laser_error;       // laser_target - r_final (target includes compensation)
+  float    cavity_integral;   // live anti-windup accumulators, for PI tuning on the PC
+  float    laser_integral;
+  uint16_t peak_points[6];    // samples above the low threshold per peak, same order
+  uint16_t reserved_u16;
 } stcl_scan_result_t;
 
 bool stclInit(void);
@@ -127,6 +147,29 @@ uint8_t stclGetDacMode(void);
 bool stclSetThreshold(uint16_t threshold);
 uint16_t stclGetThreshold(void);
 void stclGetThresholds(uint16_t *threshold_12bit, uint16_t *threshold_16bit);
+
+/* High/low pair in the active ADC-resolution code space. The high threshold
+ * arms a peak candidate; the low threshold bounds the peak and defines the
+ * per-peak sample count reported to the PC. Requires 1 <= low < high. */
+bool stclSetThresholdPair(uint16_t threshold_high, uint16_t threshold_low);
+uint16_t stclGetThresholdLow(void);
+void stclGetThresholdsLow(uint16_t *low_12bit, uint16_t *low_16bit);
+
+/* Display-envelope waveform for the PC chart. stclProcessScan() reduces the
+ * live DMA buffer to max-envelope bins while the buffer is still valid; the UDP
+ * layer then ships the snapshot in chunks over the following main-loop passes. */
+bool stclSetWaveformConfig(uint16_t bins, uint16_t interval_scans);
+void stclGetWaveformConfig(uint16_t *bins, uint16_t *interval_scans);
+void stclSetWaveformStreamEnabled(bool enable);
+bool stclGetWaveformStreamEnabled(void);
+void stclRequestWaveformOnce(void);
+bool stclWaveformSnapshotReady(void);
+const uint16_t *stclWaveformSnapshotGet(uint16_t *bin_count, uint32_t *scan_seq,
+                                        uint32_t *samples_per_bin,
+                                        uint32_t *scan_samples,
+                                        uint8_t *resolution_bits);
+void stclWaveformSnapshotRelease(void);
+uint32_t stclGetScanSeq(void);
 
 bool stclSetPeakSearchConfig(uint32_t stride, uint32_t roi_half_width,
                              uint32_t fit_half_width);
