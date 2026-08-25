@@ -115,6 +115,13 @@ namespace StclMonitor.Device
             {
                 Client.Open(host, port);
             }
+            catch (InvalidOperationException)
+            {
+                // The transport refused the address itself (it belongs to this PC, so no
+                // board can ever answer). That message explains the whole failure, so let
+                // it reach the caller instead of being flattened into a false "no reply".
+                throw;
+            }
             catch (Exception ex)
             {
                 ErrorReported?.Invoke("Cannot open UDP socket: " + ex.Message, 0);

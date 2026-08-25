@@ -16,6 +16,11 @@ Transport: UDP, board listens on port **5100**. DHCP first, static fallback
 most recent valid datagram. All multi-byte fields are **little-endian**.
 `f32` = IEEE-754 single. One complete CMD frame per datagram.
 
+After taking the static fallback the board announces it with a gratuitous ARP and
+re-announces every 30 s. If another host defends the address, the board keeps it
+but reports the conflict on the debug UART and in `etnet info`; the PC must be
+given a *different* address on `192.168.50.0/24`, e.g. `192.168.50.10`.
+
 ## Frame
 
 | Offset | Size | Field |

@@ -19,6 +19,8 @@ typedef struct
   uint8_t gw[4];   ///< Gateway IP Address
   uint8_t dns[4];  ///< DNS server IP Address
   bool    dhcp;
+  bool    ip_conflict;      ///< Another host answers for ip[] (see etnetHasIpConflict)
+  uint8_t conflict_mac[6];  ///< MAC of that host, zero while ip_conflict is false
 } etnet_info_t;
 
 
@@ -27,6 +29,7 @@ bool etnetIsInit(void);
 bool etnetIsLink(void);
 void etnetUpdate(void);
 bool etnetIsGetIP(void);
+bool etnetHasIpConflict(void);
 bool etnetGetInfo(etnet_info_t *p_info);
 
 

@@ -60,8 +60,22 @@ A successful connect writes the address back to the config file, so the next sta
 comes up pointing at the same board.
 
 The board does DHCP first and falls back to the static address `192.168.50.200/24`
-about 10 s after a failed lease. The PC needs an address on the same subnet, e.g.
-`192.168.50.10/24`.
+about 10 s after a failed lease. The PC needs a *different* address on the same
+subnet, e.g. `192.168.50.10/24`.
+
+Giving the PC `192.168.50.200` too is the one mistake that looks like a dead board:
+the stack short-circuits every datagram to the loopback path, so nothing reaches
+the wire and the board's `udp info` stays at `rx/tx/drop: 0 / 0 / 0`. Connect now
+refuses that address by name instead of timing out, and the board reports the
+clash on its debug UART and in `etnet info`:
+
+```
+[E_] IP conflict: 192.168.50.200 is already used by 00:E0:4C:36:01:FE
+```
+
+An address on a different subnet (a `169.254.x.x` APIPA address, which is what
+Windows picks when a direct link has no DHCP server) fails the same way, minus the
+conflict report.
 
 ## Pointing it at the simulator
 

@@ -129,11 +129,28 @@ WAVEFORM_HEADER_SIZE = 28
 MAX_BINS_PER_CHUNK = 480
 
 PROBLEMS = []
+UNREACHABLE_REPORTED = False
 
 
 def note_problem(text):
     PROBLEMS.append(text)
     print("  !! %s" % text)
+
+
+def note_unreachable(addr):
+    """Reports an ICMP port-unreachable once per run.
+
+    Windows delivers it as a ConnectionResetError on the *next* recv of the same
+    UDP socket. It means a host at that address is alive but has nothing bound to
+    that port, which is worth telling apart from a board that simply never speaks.
+    It is not a spec mismatch, so it stays out of PROBLEMS.
+    """
+    global UNREACHABLE_REPORTED
+    if UNREACHABLE_REPORTED:
+        return
+    UNREACHABLE_REPORTED = True
+    print("  !! ICMP port unreachable from %s:%d - a host answered, but nothing is "
+          "listening on that UDP port." % (addr[0], addr[1]))
 
 
 def check_size(name, payload, expected):
@@ -153,6 +170,27 @@ def cmd_name(code):
 
 
 # ----------------------------------------------------------------------- transport
+
+
+def is_own_address(host):
+    """True when `host` is one of this machine's addresses.
+
+    Only a local address can be bound, so a successful bind is the answer, and it
+    sees manually configured addresses that gethostbyname() alone can miss. A
+    datagram sent to such an address never reaches the wire, so the board stays
+    silent and every request just times out.
+    """
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    except OSError:
+        return False
+    try:
+        probe.bind((host, 0))
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
 
 
 def open_socket(broadcast=False):
@@ -178,6 +216,9 @@ def request(sock, addr, cmd, payload=b"", timeout=0.3, retries=3):
             try:
                 data, _src = sock.recvfrom(2048)
             except socket.timeout:
+                break
+            except ConnectionResetError:
+                note_unreachable(addr)
                 break
             frame = decode(data)
             if frame is None:
@@ -431,6 +472,9 @@ def do_stream(sock, addr, seconds, bins, interval, want_waveform):
             data, _src = sock.recvfrom(2048)
         except socket.timeout:
             break
+        except ConnectionResetError:
+            note_unreachable(addr)
+            break
         frame = decode(data)
         if frame is None:
             note_problem("undecodable event datagram (%d B)" % len(data))
@@ -557,6 +601,10 @@ def do_discover(sock, addr, seconds=1.5):
             data, src = sock.recvfrom(2048)
         except socket.timeout:
             break
+        except ConnectionResetError:
+            # One unreachable host must not end a sweep the others can still answer.
+            note_unreachable(addr)
+            continue
         frame = decode(data)
         if frame is None:
             continue
@@ -596,6 +644,22 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     broadcast = args.command == "discover" or args.ip.endswith(".255")
+
+    try:
+        resolved = socket.gethostbyname(args.ip)
+    except OSError:
+        resolved = args.ip
+
+    # 127.0.0.0/8 is the documented way to reach tools/stcl_sim.py; any other local
+    # address is a misconfiguration that would otherwise look like a dead board.
+    if not broadcast and not resolved.startswith("127.") and is_own_address(args.ip):
+        print("%s is this PC's own address, so nothing sent to it reaches the board."
+              % resolved)
+        print("Give the PC a different address on the board's subnet, e.g. "
+              "192.168.50.10/24 for a board on 192.168.50.200,")
+        print("or use 127.0.0.1 for tools/stcl_sim.py.")
+        return 2
+
     sock = open_socket(broadcast=broadcast)
     addr = (args.ip, args.port)
 

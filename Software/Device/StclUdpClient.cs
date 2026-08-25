@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -86,6 +87,18 @@ namespace StclMonitor.Device
             Close();
 
             IPAddress address = ResolveHost(host);
+
+            // A target that is one of this PC's own addresses never reaches the wire:
+            // the stack short-circuits the datagram to the loopback path, the board
+            // sees nothing, and every request dies on its timeout with no other clue.
+            // That is what happens when the PC is configured with the board's static
+            // fallback address by mistake, so name it instead of letting it time out.
+            string? selfAddress = DescribeSelfAddress(address);
+            if (selfAddress != null)
+            {
+                throw new InvalidOperationException(selfAddress);
+            }
+
             IPEndPoint remote = new IPEndPoint(address, port);
 
             // Bind explicitly to an ephemeral port: an unbound socket cannot receive,
@@ -293,8 +306,88 @@ namespace StclMonitor.Device
             throw new SocketException((int)SocketError.HostNotFound);
         }
 
+        /// <summary>
+        /// Returns an operator-facing explanation when <paramref name="address"/> belongs
+        /// to this PC, or null when it is a legitimate target.
+        /// </summary>
+        private static string? DescribeSelfAddress(IPAddress address)
+        {
+            // 127.0.0.0/8 is the documented way to reach tools/stcl_sim.py, and a
+            // broadcast target is meant to leave the machine.
+            if (IPAddress.IsLoopback(address) || address.Equals(IPAddress.Broadcast))
+            {
+                return null;
+            }
+
+            string? nic = FindLocalInterface(address);
+            if (nic == null)
+            {
+                return null;
+            }
+
+            return address + " is this PC's own address (interface \"" + nic
+                   + "\"), so nothing sent to it can reach the board. Give the PC a "
+                   + "different address on the board's subnet - e.g. 192.168.50.10/24 "
+                   + "for a board on 192.168.50.200 - or use 127.0.0.1 for the simulator.";
+        }
+
+        /// <summary>
+        /// Name of the local interface that owns <paramref name="address"/>, or null.
+        /// Enumeration is a diagnostic nicety, so any failure means "not local".
+        /// </summary>
+        private static string? FindLocalInterface(IPAddress address)
+        {
+            NetworkInterface[] interfaces;
+
+            try
+            {
+                interfaces = NetworkInterface.GetAllNetworkInterfaces();
+            }
+            catch (NetworkInformationException)
+            {
+                return null;
+            }
+            catch (PlatformNotSupportedException)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < interfaces.Length; i++)
+            {
+                UnicastIPAddressInformationCollection unicast;
+
+                try
+                {
+                    // A single adapter in a bad state must not hide the one we are after.
+                    unicast = interfaces[i].GetIPProperties().UnicastAddresses;
+                }
+                catch (NetworkInformationException)
+                {
+                    continue;
+                }
+                catch (NotSupportedException)
+                {
+                    continue;
+                }
+
+                foreach (UnicastIPAddressInformation info in unicast)
+                {
+                    if (info.Address.Equals(address))
+                    {
+                        return interfaces[i].Name;
+                    }
+                }
+            }
+
+            return null;
+        }
+
         private async Task ReceiveLoopAsync(UdpClient udp, CancellationToken ct)
         {
+            // ICMP port-unreachable is reported once per socket: it repeats for every
+            // retry and would otherwise bury the timeout lines it is meant to explain.
+            bool reportedUnreachable = false;
+
             while (!ct.IsCancellationRequested)
             {
                 UdpReceiveResult result;
@@ -311,11 +404,23 @@ namespace StclMonitor.Device
                 {
                     return;                     // socket closed under us — also normal
                 }
-                catch (SocketException)
+                catch (SocketException ex)
                 {
                     if (ct.IsCancellationRequested)
                     {
                         return;
+                    }
+
+                    // ConnectionReset on a UDP socket means the previous datagram drew an
+                    // ICMP port-unreachable: a host at that address is alive but has
+                    // nothing bound to that port. Saying so separates "wrong address or
+                    // wrong port" from "nothing there at all" -- both look like plain
+                    // timeouts otherwise.
+                    if (ex.SocketErrorCode == SocketError.ConnectionReset && !reportedUnreachable)
+                    {
+                        reportedUnreachable = true;
+                        RaiseLog("ICMP port unreachable from " + Host + ":" + Port
+                                 + " - a host answered, but nothing is listening on that UDP port.");
                     }
 
                     // Transient (e.g. ICMP port unreachable). Back off a little so a
