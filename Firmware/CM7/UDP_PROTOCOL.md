@@ -1,7 +1,7 @@
 # STCL bare-metal UDP protocol (v2)
 
 Implemented by `CM7/App/hw/src/stcl/stcl_net.c` on top of `cmd.c` framing and
-`etnet_udp.c`. The PC client in `Software/Protocol` is written against this same
+`etnet_udp.c`. The PC client in `Software/StclMonitor/Protocol` is written against this same
 document, and `Software/tools/stcl_probe.py` checks every payload length against
 it, so keep all three in step.
 

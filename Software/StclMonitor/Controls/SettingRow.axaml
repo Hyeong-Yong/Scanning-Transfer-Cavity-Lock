@@ -1,0 +1,17 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="StclMonitor.Controls.SettingRow"
+             xmlns:vm="clr-namespace:StclMonitor.ViewModels"
+             x:DataType="vm:SettingField">
+
+    <!-- 이름 | 편집 칸 | 보드 값 (누르면 칸으로 가져온다) -->
+    <Grid ColumnDefinitions="100, 96, *" ColumnSpacing="6">
+        <TextBlock Classes="label" Text="{Binding Label}" />
+        <TextBox Grid.Column="1" Classes="num" Width="96" Text="{Binding Text}"
+                 Classes.changed="{Binding IsChanged}" Classes.invalid="{Binding HasError}" />
+        <Button Grid.Column="2" Classes="board-value" Command="{Binding PullCommand}"
+                ToolTip.Tip="보드가 지금 쓰는 값. 누르면 칸으로 가져온다">
+            <TextBlock Text="{Binding BoardText}" TextTrimming="CharacterEllipsis" />
+        </Button>
+    </Grid>
+</UserControl>

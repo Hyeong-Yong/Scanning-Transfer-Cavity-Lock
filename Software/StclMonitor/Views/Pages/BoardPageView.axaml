@@ -1,0 +1,68 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="760"
+             xmlns:pages="clr-namespace:StclMonitor.ViewModels.Pages"
+             xmlns:design="clr-namespace:StclMonitor.Design"
+             x:DataType="pages:BoardPageViewModel"
+             x:Class="StclMonitor.Views.Pages.BoardPageView"
+             d:DataContext="{x:Static design:DesignData.BoardPageViewModel}">
+
+    <UserControl.Resources>
+        <DataTemplate x:Key="InfoRowTemplate" x:DataType="pages:InfoRow">
+            <Grid ColumnDefinitions="Auto, *" Margin="0 0 0 8">
+                <TextBlock Classes="label" Text="{Binding Label}" />
+                <TextBlock Grid.Column="1" Classes="value" Text="{Binding Value}" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" />
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ScrollViewer>
+            <Grid ColumnDefinitions="*, *" RowDefinitions="Auto, Auto, Auto" ColumnSpacing="16" RowSpacing="16" Margin="24 20 24 24">
+                <Border Grid.Row="0" Grid.Column="0" Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="보드 정보" />
+                        <ItemsControl ItemsSource="{Binding Info}" ItemTemplate="{StaticResource InfoRowTemplate}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="0" Grid.Column="1" Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="설정 저장" />
+                        <ItemsControl ItemsSource="{Binding Storage}" ItemTemplate="{StaticResource InfoRowTemplate}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <IconButton IconText="&#xe248;" Content="플래시에 저장" Command="{Binding SaveCommand}" />
+                            <IconButton Classes="danger" IconText="&#xe038;" Content="기본값 되돌리기" Command="{Binding RestoreCommand}" />
+                        </StackPanel>
+                        <TextBlock Classes="caption" Text="락이 꺼져 있을 때만 된다. 저장하는 동안 보드가 잠깐 멈추고 두 출력은 0 V 가 된다." />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="1" Grid.Column="0" Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="보드 진단" />
+                        <ItemsControl ItemsSource="{Binding BoardDiag}" ItemTemplate="{StaticResource InfoRowTemplate}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="1" Grid.Column="1" Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="PC 쪽 통신" />
+                        <ItemsControl ItemsSource="{Binding PcDiag}" ItemTemplate="{StaticResource InfoRowTemplate}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="2" Grid.ColumnSpan="2" Classes="card">
+                    <Grid ColumnDefinitions="*, Auto">
+                        <StackPanel Spacing="4">
+                            <TextBlock Classes="h3" Text="DAC 출력 경로" />
+                            <TextBlock Classes="value" Text="{Binding DacModeText}" />
+                            <TextBlock Classes="caption" Text="공진기와 레이저 출력이 나가는 DAC. 락이 꺼져 있을 때만 바꿀 수 있다." />
+                        </StackPanel>
+                        <IconButton Grid.Column="1" Classes="outline" IconText="&#xe432;" Content="{Binding DacSwitchText}" Command="{Binding SwitchDacCommand}" />
+                    </Grid>
+                </Border>
+            </Grid>
+    </ScrollViewer>
+</UserControl>

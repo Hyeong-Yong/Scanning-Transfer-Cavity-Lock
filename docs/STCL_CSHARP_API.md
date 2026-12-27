@@ -1,23 +1,27 @@
 # Scanning Transfer Cavity Lock Monitor — agreed C# surface
 
-Target: `.NET 10` WinForms, C# 13, `Nullable=enable`, `ImplicitUsings=enable`.
-Root namespace: **`StclMonitor`**. Only NuGet package: `ScottPlot.WinForms 5.1.58`.
-No SharpPcap, no MathNet, no ProEssentials, no IEC61850, no SineFitter.
+Target: `.NET 10`, C# 13, Avalonia 12 (MVVM), `Nullable=enable`, `ImplicitUsings=enable`.
+Root namespace: **`StclMonitor`**. Package versions live in `Software/Directory.Packages.props`.
 
 Layout on disk (all under `Software/`):
 
 ```
-ScanningTransferCavityLockMonitor.csproj
 Scanning Transfer Cavity Lock Monitor.slnx
-App.config
-Program.cs
-MainForm.cs, MainForm.Designer.cs
-Protocol/Crc16.cs, CmdFrame.cs, StclCommand.cs,
-         StclStatus.cs, StclScan.cs, StclAdcConfig.cs, StclDiag.cs, WaveformFrame.cs
-Device/StclUdpClient.cs, StclDevice.cs
-Utility/AppSettings.cs, CsvLogger.cs
-tools/stcl_sim.py, tools/stcl_probe.py
+Directory.Packages.props
+StclMonitor.Desktop/   Program.cs, App.config                  executable, startup only
+StclMonitor/           class library, everything else
+  Protocol/            Crc16, CmdFrame, StclCommand, StclStatus, StclScan,
+                       StclAdcConfig, StclDiag, WaveformFrame
+  Device/              StclUdpClient, StclDevice, SimulatedBoard
+  Services/            DeviceSession, ScanHistory, ScanRecorder, ActivityLog, DialogService
+  ViewModels/Pages/    MainViewModel and one view model per page
+  Views/               MainWindow, Pages/, Plots/
+  Bootstrap/, MainApp/, Controls/, Styles/, ValueConverters/, Utility/, Assets/
+tools/                 stcl_sim.py, stcl_probe.py
 ```
+
+Dependencies point one way: `Views` → `ViewModels` → `Services` → `Device` → `Protocol`.
+`Protocol` and `Device` know nothing about Avalonia.
 
 ## Protocol layer (`StclMonitor.Protocol`)
 
@@ -183,43 +187,31 @@ Rules the device layer must honour:
   only when every bin from 0..total_bins-1 arrived for the same `ScanSeq`;
   a chunk for a newer `ScanSeq` discards the partial older one.
 * `DroppedScanCount` += `newSeq - lastSeq - 1` when a scan event gap appears.
-* All events are raised on a worker thread — the form marshals with `BeginInvoke`.
+* All events are raised on a worker thread. `DeviceSession` is the only subscriber that crosses
+  to the UI thread.
 
-## UI requirements (MainForm)
+## Service layer (`StclMonitor.Services`)
 
-Reproduce the LabVIEW reference window, adapted to UDP. Four left panels + chart:
+* `DeviceSession` owns the one `StclDevice` (and the in-app `SimulatedBoard` when it is
+  selected). A UI timer copies the newest values into bindable properties and raises
+  `Ticked`; 100 Hz scan events never drive a repaint. A plotted waveform is paired with
+  the scan of the same `ScanSeq`, so the peak markers belong to the trace under them.
+* `ScanHistory` keeps the last 6000 scans for the lock-error plot.
+* `ScanRecorder` writes every scan event to CSV and stops with a message on a write error.
+* `ActivityLog` is the list on the right of the window; repeated messages are counted.
+* `DialogService` shows the confirmation for steps that interrupt the board.
 
-1. **System & debug** — Device IP (TextBox, default from App.config), Port
-   (NumericUpDown, 5100), `Connect` / `Disconnect` toggle button + green/grey
-   status indicator, `Start streaming` / `Stop streaming` toggle button (single
-   button, text and colour flip; this is the requested one-button stream toggle),
-   `Engage lock` / `Release lock` toggle + indicator, packet counter
-   (rx / dropped scans), and an **Error Information** box: status LED, last error
-   code, multi-line source log.
-2. **Modify settings** — editable rows: Cavity proportional gain, Cavity
-   integrator gain, Laser proportional gain, Laser integrator gain, Laser
-   derivative gain, Laser frequency setpoint (`laser_ref`), Cavity offset
-   setpoint (`cavity_ref`), High threshold, Low threshold. Plus `Apply gains`,
-   `Apply setpoints`, `Apply thresholds`, `Capture reference`, `Save to flash`,
-   `Restore defaults` buttons. Disable the write buttons when disconnected.
-3. **Read values** — read-only mirrors of every row above, refreshed from
-   `StatusUpdated`, so the operator sees what the board actually holds.
-4. **Peak time chart** — `ScottPlot.WinForms.FormsPlot` showing the waveform
-   envelope (X = µs, Y = raw ADC code) plus a vertical marker per detected peak
-   (up-scan blue, down-scan red), a horizontal line for each threshold, and a
-   legend. Under it: Peak 1..6 time boxes with a `Copy` button each, `All` copy
-   button, Cavity error, Laser error, and per-peak point counts.
+## UI rules
 
-Chart guard rails: redraw at most 20 fps (timer-driven from the latest frame, not
-per event); keep `Plot.Clear()` + re-add on each redraw; only these ScottPlot 5
-APIs — `FormsPlot.Plot`, `Plot.Clear()`, `Plot.Add.Scatter(double[], double[])`,
-`Plot.Add.VerticalLine(double)`, `Plot.Add.HorizontalLine(double)`,
-`Plot.Axes.SetLimitsX/SetLimitsY`, `Plot.Axes.AutoScale()`, `Plot.XLabel(string)`,
-`Plot.YLabel(string)`, `Plot.ShowLegend()`, `FormsPlot.Refresh()`, and on the
-returned plottables only `.Color`, `.LineWidth`, `.MarkerSize`, `.LegendText`.
-Colors come from `ScottPlot.Colors.*` or `new ScottPlot.Color(r,g,b)`.
+Pages: **Dashboard**, **Acquisition**, **Lock**, **Board**. UI text is Korean.
 
-State guards: `Engage lock` disabled unless `ReferenceValid && !CaptureActive`;
-settings writes blocked during capture; `Save to flash` blocked while locked;
-warn when an ADC-resolution change invalidates the reference. Poll status while
-connected so a physical PE4 lock-switch toggle shows up in the UI.
+* A setting box holds text and is parsed when it is sent. A value that does not parse or
+  is out of range is marked red and nothing is sent.
+* A box the operator has not touched follows the board; an edited one is marked amber
+  until the board reports the same value.
+* `Engage lock` needs `ReferenceValid && !CaptureActive`. `Release lock` is available
+  whenever the board is connected and locked.
+* Settings writes are blocked during capture; reference, save, restore, ADC resolution and
+  DAC path are blocked while locked. ADC resolution, restore and DAC path ask first.
+* Status is polled while connected, so a physical PE4 lock-switch toggle shows up. After
+  5 s without a status reply the board is flagged as not answering.

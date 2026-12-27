@@ -1,0 +1,115 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="StclMonitor.App"
+             xmlns:local="clr-namespace:StclMonitor"
+             xmlns:vc="clr-namespace:StclMonitor.ValueConverters"
+             RequestedThemeVariant="Light">
+
+    <Application.DataTemplates>
+        <local:ViewLocator />
+    </Application.DataTemplates>
+
+    <Application.Styles>
+        <FluentTheme />
+        <StyleInclude Source="Styles/General.axaml" />
+        <StyleInclude Source="Styles/Labels.axaml" />
+        <StyleInclude Source="Styles/TextBlock.axaml" />
+        <StyleInclude Source="Styles/TextBox.axaml" />
+        <StyleInclude Source="Styles/Buttons.axaml" />
+        <StyleInclude Source="Styles/Cards.axaml" />
+    </Application.Styles>
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <MergeResourceInclude Source="/Controls/IconButton.axaml" />
+                <MergeResourceInclude Source="/Controls/NavButton.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <vc:BoolToLockTextConverter x:Key="BoolToLockTextConverter" />
+
+            <!-- ======================== -->
+            <!--   Spacing Resources      -->
+            <!-- ======================== -->
+            <Thickness x:Key="SpacingXs">4</Thickness>
+            <Thickness x:Key="SpacingSm">8</Thickness>
+            <Thickness x:Key="SpacingMd">16</Thickness>
+            <Thickness x:Key="SpacingLg">24</Thickness>
+            <Thickness x:Key="CardPadding">18 16</Thickness>
+
+            <!-- Page content layout -->
+            <Thickness x:Key="PagePaddingFirst">24 20 24 16</Thickness>
+            <Thickness x:Key="PagePaddingMiddle">24 0 24 16</Thickness>
+            <Thickness x:Key="PagePaddingLast">24 0 24 24</Thickness>
+
+            <!-- ============================== -->
+            <!--   Corner Radius Resources     -->
+            <!-- ============================== -->
+            <CornerRadius x:Key="CornerSm">6</CornerRadius>
+            <CornerRadius x:Key="CornerMd">10</CornerRadius>
+            <CornerRadius x:Key="CornerLg">14</CornerRadius>
+            <CornerRadius x:Key="CornerXl">20</CornerRadius>
+
+            <!-- ==================== -->
+            <!--   Color Resources    -->
+            <!-- ==================== -->
+            <Color x:Key="WindowBackgroundColor">#E8EEF5</Color>
+            <Color x:Key="MainBackgroundColor">#F4F7FB</Color>
+            <Color x:Key="CardBackgroundColor">#FFFFFF</Color>
+            <Color x:Key="CardBorderColor">#E6ECF3</Color>
+            <Color x:Key="HoverBackgroundColor">#EEF4FC</Color>
+            <Color x:Key="SelectedBackgroundColor">#E3EFFD</Color>
+
+            <Color x:Key="PrimaryForegroundColor">#1E2B3C</Color>
+            <Color x:Key="SecondaryForegroundColor">#7D8CA1</Color>
+            <Color x:Key="LabelForegroundColor">#9AA8BA</Color>
+
+            <Color x:Key="AccentColor">#3B8EEA</Color>
+            <Color x:Key="AccentDarkColor">#2F7AD6</Color>
+            <Color x:Key="AccentLightColor">#D9E9FC</Color>
+            <Color x:Key="RailColor">#3B8EEA</Color>
+
+            <Color x:Key="GreenColor">#35C58A</Color>
+            <Color x:Key="AmberColor">#F7A93B</Color>
+            <Color x:Key="RedColor">#F0625F</Color>
+            <Color x:Key="PurpleColor">#8B6CEF</Color>
+            <Color x:Key="CyanColor">#2BB7D9</Color>
+
+            <!-- ============================== -->
+            <!--   SolidColorBrush Resources    -->
+            <!-- ============================== -->
+            <SolidColorBrush x:Key="WindowBackground" Color="{StaticResource WindowBackgroundColor}" />
+            <SolidColorBrush x:Key="MainBackground" Color="{StaticResource MainBackgroundColor}" />
+            <SolidColorBrush x:Key="CardBackground" Color="{StaticResource CardBackgroundColor}" />
+            <SolidColorBrush x:Key="CardBorder" Color="{StaticResource CardBorderColor}" />
+            <SolidColorBrush x:Key="HoverBackground" Color="{StaticResource HoverBackgroundColor}" />
+            <SolidColorBrush x:Key="SelectedBackground" Color="{StaticResource SelectedBackgroundColor}" />
+
+            <SolidColorBrush x:Key="PrimaryForeground" Color="{StaticResource PrimaryForegroundColor}" />
+            <SolidColorBrush x:Key="SecondaryForeground" Color="{StaticResource SecondaryForegroundColor}" />
+            <SolidColorBrush x:Key="LabelForeground" Color="{StaticResource LabelForegroundColor}" />
+
+            <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+            <SolidColorBrush x:Key="AccentDarkBrush" Color="{StaticResource AccentDarkColor}" />
+            <SolidColorBrush x:Key="AccentLightBrush" Color="{StaticResource AccentLightColor}" />
+            <SolidColorBrush x:Key="RailBackground" Color="{StaticResource RailColor}" />
+
+            <SolidColorBrush x:Key="GreenAccent" Color="{StaticResource GreenColor}" />
+            <SolidColorBrush x:Key="AmberAccent" Color="{StaticResource AmberColor}" />
+            <SolidColorBrush x:Key="RedAccent" Color="{StaticResource RedColor}" />
+            <SolidColorBrush x:Key="PurpleAccent" Color="{StaticResource PurpleColor}" />
+            <SolidColorBrush x:Key="CyanAccent" Color="{StaticResource CyanColor}" />
+            <SolidColorBrush x:Key="GaugeTrack">#E8EEF5</SolidColorBrush>
+            <SolidColorBrush x:Key="WhiteTranslucent">#40FFFFFF</SolidColorBrush>
+
+            <!-- ==================== -->
+            <!--   Font Resources     -->
+            <!-- ==================== -->
+            <FontFamily x:Key="Phosphor">/Assets/Fonts/Phosphor.ttf#Phosphor</FontFamily>
+            <FontFamily x:Key="PhosphorFill">/Assets/Fonts/Phosphor-Fill.ttf#Phosphor-Fill</FontFamily>
+            <!-- 한글은 같이 들어 있는 Pretendard. 뒤의 글꼴은 파일을 못 읽을 때만 쓴다 -->
+            <FontFamily x:Key="DefaultFontFamily">avares://StclMonitor/Assets/Fonts/Pretendard#Pretendard, Malgun Gothic, Apple SD Gothic Neo, Noto Sans CJK KR, NanumGothic</FontFamily>
+            <FontFamily x:Key="MonoFontFamily">Consolas, D2Coding, Menlo, NanumGothicCoding, monospace</FontFamily>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

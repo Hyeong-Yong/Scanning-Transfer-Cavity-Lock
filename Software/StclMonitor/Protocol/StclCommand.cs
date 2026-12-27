@@ -24,14 +24,14 @@ namespace StclMonitor.Protocol
             switch (code)
             {
                 case ErrOk: return "OK";
-                case ErrMaxLength: return "payload exceeds 1024 bytes";
-                case ErrCrc: return "CRC mismatch";
-                case ErrRxTimeout: return "receive timeout in firmware";
-                case ErrNoCmd: return "unknown command";
-                case ErrBadLength: return "bad payload length for this command";
-                case ErrRejected: return "command rejected in current device state";
+                case ErrMaxLength: return "페이로드가 1024 바이트를 넘는다";
+                case ErrCrc: return "CRC 불일치";
+                case ErrRxTimeout: return "펌웨어 수신 시간 초과";
+                case ErrNoCmd: return "모르는 명령";
+                case ErrBadLength: return "페이로드 길이가 맞지 않는다";
+                case ErrRejected: return "지금 보드 상태에서는 받지 않는 명령";
                 default:
-                    return "unknown error 0x" + code.ToString("X4", CultureInfo.InvariantCulture);
+                    return "모르는 오류 0x" + code.ToString("X4", CultureInfo.InvariantCulture);
             }
         }
 

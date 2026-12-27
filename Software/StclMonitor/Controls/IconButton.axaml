@@ -1,0 +1,102 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    x:ClassModifier="internal">
+    <Design.PreviewWith>
+        <StackPanel Spacing="12" Margin="20">
+            <IconButton IconText="&#xe3d0;" Content="시작" />
+            <IconButton IconText="&#xe46c;" Classes="outline" Content="멈춤" />
+            <IconButton IconText="&#xe2fa;" Classes="success" Content="락 켜기" />
+            <IconButton IconText="&#xe270;" />
+        </StackPanel>
+    </Design.PreviewWith>
+
+    <ControlTheme x:Key="{x:Type IconButton}" TargetType="IconButton">
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1.5" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CornerMd}" />
+        <Setter Property="Padding" Value="12 7" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="Root"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="6">
+                        <TextBlock Name="IconLabel"
+                                   VerticalAlignment="Center"
+                                   FontSize="15"
+                                   Foreground="{TemplateBinding Foreground}"
+                                   Text="{TemplateBinding IconText}" />
+                        <ContentPresenter Name="PART_ContentPresenter"
+                                          VerticalAlignment="Center"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          Content="{TemplateBinding Content}"
+                                          IsVisible="{TemplateBinding Content, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    </StackPanel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+
+        <!-- 아이콘 글꼴 (스타일에서 바꿀 수 있게) -->
+        <Style Selector="^ /template/ TextBlock#IconLabel">
+            <Setter Property="FontFamily" Value="{DynamicResource PhosphorFill}" />
+        </Style>
+        <!-- 선 아이콘 (Fill 글꼴의 minus/plus 는 꽉 찬 네모라서) -->
+        <Style Selector="^.line /template/ TextBlock#IconLabel">
+            <Setter Property="FontFamily" Value="{DynamicResource Phosphor}" />
+            <Setter Property="FontWeight" Value="Normal" />
+        </Style>
+
+        <Style Selector="^:pointerover /template/ Border#Root">
+            <Setter Property="Background" Value="{DynamicResource AccentDarkBrush}" />
+        </Style>
+        <Style Selector="^:pressed">
+            <Setter Property="RenderTransform" Value="scale(0.97)" />
+        </Style>
+        <Style Selector="^:disabled">
+            <Setter Property="Opacity" Value="0.45" />
+        </Style>
+
+        <!-- 테두리만 -->
+        <Style Selector="^.outline">
+            <Setter Property="Background" Value="{DynamicResource CardBackground}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentLightBrush}" />
+        </Style>
+        <Style Selector="^.outline:pointerover /template/ Border#Root">
+            <Setter Property="Background" Value="{DynamicResource HoverBackground}" />
+        </Style>
+
+        <!-- 연한 배경 -->
+        <Style Selector="^.subtle">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryForeground}" />
+        </Style>
+        <Style Selector="^.subtle:pointerover /template/ Border#Root">
+            <Setter Property="Background" Value="{DynamicResource HoverBackground}" />
+        </Style>
+
+        <Style Selector="^.success">
+            <Setter Property="Background" Value="{DynamicResource GreenAccent}" />
+        </Style>
+        <Style Selector="^.danger">
+            <Setter Property="Background" Value="{DynamicResource RedAccent}" />
+        </Style>
+        <Style Selector="^.small">
+            <Setter Property="Padding" Value="8 4" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="^.stretch">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+    </ControlTheme>
+</ResourceDictionary>

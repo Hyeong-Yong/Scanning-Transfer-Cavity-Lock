@@ -1,0 +1,144 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="760"
+             xmlns:pages="clr-namespace:StclMonitor.ViewModels.Pages"
+             xmlns:design="clr-namespace:StclMonitor.Design"
+             xmlns:plots="clr-namespace:StclMonitor.Views.Plots"
+             xmlns:vm="clr-namespace:StclMonitor.ViewModels"
+             x:DataType="pages:LockPageViewModel"
+             x:Class="StclMonitor.Views.Pages.LockPageView"
+             d:DataContext="{x:Static design:DesignData.LockPageViewModel}">
+
+    <Grid ColumnDefinitions="336, *" Margin="24 20 24 24" ColumnSpacing="16">
+
+        <!-- 설정: 이름, 편집 칸, 보드가 지금 쓰는 값 -->
+        <ScrollViewer>
+            <StackPanel Spacing="16" Margin="0 0 14 0">
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="락" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <IconButton Classes="outline" IconText="&#xe1d6;" Content="기준 잡기" Command="{Binding CaptureReferenceCommand}" />
+                            <IconButton IconText="&#xe2fa;" Content="락 켜기" Command="{Binding EngageCommand}" />
+                            <IconButton Classes="outline" IconText="&#xe306;" Content="끄기" Command="{Binding ReleaseCommand}" />
+                        </StackPanel>
+                        <Border Classes="well">
+                            <TextBlock Text="{Binding ReferenceText}" FontSize="12" TextWrapping="Wrap" />
+                        </Border>
+                        <TextBlock Classes="caption" Text="칸 오른쪽은 보드가 지금 쓰는 값이다. 테두리가 노란 칸은 아직 보내지 않은 값이다." />
+                        <IconButton Classes="subtle small" IconText="&#xe20c;" Content="보드 값을 칸으로 모두 가져오기" Command="{Binding PullAllCommand}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="PI 이득" />
+                        <ItemsControl ItemsSource="{Binding Gains}">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SettingField"><SettingRow /></DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <IconButton Classes="outline" IconText="&#xeaf0;" Content="이득 보내기" Command="{Binding ApplyGainsCommand}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="기준값" />
+                        <ItemsControl ItemsSource="{Binding References}">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SettingField"><SettingRow /></DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <IconButton Classes="outline" IconText="&#xeaf0;" Content="기준값 보내기" Command="{Binding ApplyReferenceCommand}" />
+                        <TextBlock Classes="caption" Text="락이 꺼져 있을 때만 바꿀 수 있다. 기준 잡기를 하면 자동으로 채워진다." />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="문턱 (ADC 코드)" />
+                        <ItemsControl ItemsSource="{Binding Thresholds}">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SettingField"><SettingRow /></DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <IconButton Classes="outline" IconText="&#xeaf0;" Content="문턱 보내기" Command="{Binding ApplyThresholdsCommand}" />
+                        <TextBlock Classes="caption" Text="high 를 넘는 봉우리를 피크로 보고, low 위의 점을 피크 폭으로 센다." />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="피크 찾기 (샘플 수)" />
+                        <ItemsControl ItemsSource="{Binding Search}">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SettingField"><SettingRow /></DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <IconButton Classes="outline" IconText="&#xeaf0;" Content="찾기 설정 보내기" Command="{Binding ApplySearchCommand}" />
+                    </StackPanel>
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 지금 값과 오차 그래프 -->
+        <Grid Grid.Column="1" RowDefinitions="Auto, *" RowSpacing="16">
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="*, Auto">
+                        <TextBlock Classes="h2" Text="지금 스캔" />
+                        <TextBlock Grid.Column="1" Classes="sub" VerticalAlignment="Center" Text="{Binding ScanSeqText}" />
+                    </Grid>
+                    <UniformGrid Columns="3" Rows="2">
+                        <StackPanel Margin="0 0 0 10">
+                            <TextBlock Classes="caption" Text="공진기 위치" />
+                            <TextBlock Classes="value" FontSize="16" Text="{Binding CavityPosText}" />
+                        </StackPanel>
+                        <StackPanel Margin="0 0 0 10">
+                            <TextBlock Classes="caption" Text="공진기 오차" />
+                            <TextBlock Classes="value" FontSize="16" Text="{Binding CavityErrorText}" />
+                        </StackPanel>
+                        <StackPanel Margin="0 0 0 10">
+                            <TextBlock Classes="caption" Text="공진기 출력" />
+                            <TextBlock Classes="value" FontSize="16" Text="{Binding CavityOutText}" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Classes="caption" Text="레이저 R" />
+                            <TextBlock Classes="value" FontSize="16" Text="{Binding RatioText}" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Classes="caption" Text="레이저 오차" />
+                            <TextBlock Classes="value" FontSize="16" Text="{Binding LaserErrorText}" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Classes="caption" Text="레이저 출력" />
+                            <TextBlock Classes="value" FontSize="16" Text="{Binding LaserOutText}" />
+                        </StackPanel>
+                    </UniformGrid>
+                    <TextBlock Classes="caption" Text="{Binding RatioDetailText}" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Row="1" Classes="card">
+                <Grid RowDefinitions="Auto, *">
+                    <Grid ColumnDefinitions="*, Auto">
+                        <StackPanel>
+                            <TextBlock Classes="h2" Text="락 오차" />
+                            <TextBlock Classes="sub" Text="최근 6000 스캔. 락이 꺼져 있으면 보드가 오차를 0 으로 보낸다." TextWrapping="Wrap" Margin="0 2 0 0" />
+                        </StackPanel>
+                        <IconButton Grid.Column="1" Classes="subtle small" IconText="&#xe4a6;" Content="지우기" Command="{Binding ClearHistoryCommand}" />
+                    </Grid>
+                    <plots:ErrorPlot Grid.Row="1" Session="{Binding Session}" Margin="0 6 0 0" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

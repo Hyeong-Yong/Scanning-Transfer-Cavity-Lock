@@ -1,3 +1,4 @@
 <Solution>
-  <Project Path="ScanningTransferCavityLockMonitor.csproj" />
+  <Project Path="StclMonitor.Desktop/StclMonitor.Desktop.csproj" />
+  <Project Path="StclMonitor/StclMonitor.csproj" />
 </Solution>

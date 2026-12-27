@@ -1,0 +1,11 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sp="using:ScottPlot.Avalonia"
+             x:Class="StclMonitor.Views.Plots.WaveformPlot">
+    <Panel>
+        <sp:AvaPlot x:Name="Plot" />
+        <!-- 확대하거나 옮겼을 때만 보인다 -->
+        <IconButton x:Name="FitButton" Classes="outline small" IconText="&#xe0a2;" Content="전체 보기" IsVisible="False"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0 0 12 56" />
+    </Panel>
+</UserControl>

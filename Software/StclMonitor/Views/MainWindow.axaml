@@ -1,0 +1,18 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1440" d:DesignHeight="900"
+        Width="1440" Height="900"
+        MinWidth="1240" MinHeight="760"
+        Icon="/Assets/Images/icon.ico"
+        WindowStartupLocation="CenterScreen"
+        x:Class="StclMonitor.Views.MainWindow"
+        xmlns:design="clr-namespace:StclMonitor.Design"
+        xmlns:pages="clr-namespace:StclMonitor.Views.Pages"
+        Title="Scanning Transfer Cavity Lock Monitor"
+        d:DataContext="{x:Static design:DesignData.MainViewModel}">
+
+    <pages:MainView />
+
+</Window>

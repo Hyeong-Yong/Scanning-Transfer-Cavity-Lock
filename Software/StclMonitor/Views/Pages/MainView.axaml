@@ -1,0 +1,197 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1440" d:DesignHeight="900"
+             x:DataType="pages:MainViewModel"
+             x:Class="StclMonitor.Views.Pages.MainView"
+             xmlns:design="clr-namespace:StclMonitor.Design"
+             xmlns:pages="clr-namespace:StclMonitor.ViewModels.Pages"
+             xmlns:services="clr-namespace:StclMonitor.Services"
+             d:DataContext="{x:Static design:DesignData.MainViewModel}">
+
+    <Panel>
+    <!-- 창 안에 둥근 앱 판을 띄운다 -->
+    <Border Margin="14" CornerRadius="{DynamicResource CornerXl}" ClipToBounds="True"
+            Background="{DynamicResource MainBackground}" BoxShadow="0 10 30 0 #1F2F5B8C">
+        <Grid ColumnDefinitions="72, 236, *, 264">
+
+            <!-- ========== 아이콘 메뉴 ========== -->
+            <Border Grid.Column="0" Background="{DynamicResource RailBackground}" Padding="0 18">
+                <Grid RowDefinitions="Auto, *, Auto">
+                    <Border Width="40" Height="40" CornerRadius="10" Background="White" HorizontalAlignment="Center">
+                        <TextBlock Classes="icon" Text="&#xea9a;" FontSize="22" Foreground="{DynamicResource AccentBrush}"
+                                   HorizontalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Row="1" Spacing="10" Margin="0 34 0 0">
+                        <NavButton IconText="&#xe2c2;" ToolTip.Tip="대시보드" IsActive="{Binding HomePageIsActive}" Command="{Binding GoToHomeCommand}" />
+                        <NavButton IconText="&#xe154;" ToolTip.Tip="스캔 수집" IsActive="{Binding AcquisitionPageIsActive}" Command="{Binding GoToAcquisitionCommand}" />
+                        <NavButton IconText="&#xe2fa;" ToolTip.Tip="락 제어" IsActive="{Binding LockPageIsActive}" Command="{Binding GoToLockCommand}" />
+                        <NavButton IconText="&#xe610;" ToolTip.Tip="보드" IsActive="{Binding BoardPageIsActive}" Command="{Binding GoToBoardCommand}" />
+                    </StackPanel>
+                    <Border Grid.Row="2" Width="10" Height="10" CornerRadius="5" HorizontalAlignment="Center"
+                            ToolTip.Tip="연결 상태"
+                            Background="{Binding Session.IsConnected, Converter={x:Static pages:MainViewConverters.OnOffBrush}}" />
+                </Grid>
+            </Border>
+
+            <!-- ========== 장치 패널 ========== -->
+            <Border Grid.Column="1" Background="{DynamicResource CardBackground}" Padding="18 22">
+                <Grid RowDefinitions="Auto, Auto, Auto, *, Auto, Auto">
+                    <TextBlock Classes="h2" Text="장치" Margin="4 0 0 16" />
+
+                    <StackPanel Grid.Row="1" Spacing="4" IsEnabled="{Binding CanEditTarget}">
+                        <Button Classes="list-item" Classes.selected="{Binding BoardSelected}" Command="{Binding SelectBoardCommand}">
+                            <Grid ColumnDefinitions="34, *">
+                                <Border Width="26" Height="26" CornerRadius="7" Background="#E2F7EE" VerticalAlignment="Center">
+                                    <TextBlock Classes="icon" Text="&#xedde;" FontSize="14" HorizontalAlignment="Center" Foreground="{DynamicResource GreenAccent}" />
+                                </Border>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="STM32H747 보드" FontWeight="SemiBold" />
+                                    <TextBlock Classes="caption" Text="이더넷 · UDP" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
+                        <Button Classes="list-item" Classes.selected="{Binding SimulatorSelected}" Command="{Binding SelectSimulatorCommand}">
+                            <Grid ColumnDefinitions="34, *">
+                                <Border Width="26" Height="26" CornerRadius="7" Background="{DynamicResource AccentLightBrush}" VerticalAlignment="Center">
+                                    <TextBlock Classes="icon" Text="&#xea9a;" FontSize="14" HorizontalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+                                </Border>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="시뮬레이터" FontWeight="SemiBold" />
+                                    <TextBlock Classes="caption" Text="보드 없이 화면 시험" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
+                        <Grid ColumnDefinitions="60, *" RowDefinitions="Auto, Auto" RowSpacing="8" Margin="10 12 4 0"
+                              IsVisible="{Binding BoardSelected}">
+                            <TextBlock Classes="label" Text="IP 주소" />
+                            <TextBox Grid.Column="1" Text="{Binding Host}" />
+                            <TextBlock Grid.Row="1" Classes="label" Text="포트" />
+                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Port}" />
+                        </Grid>
+                    </StackPanel>
+
+                    <Separator Grid.Row="2" Margin="4 16" Background="{DynamicResource CardBorder}" />
+
+                    <!-- 빠른 상태 -->
+                    <StackPanel Grid.Row="3" Spacing="12" Margin="6 0">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Classes="icon icon-outline" Text="&#xe154;" Foreground="{DynamicResource SecondaryForeground}" />
+                            <TextBlock Classes="sub" VerticalAlignment="Center" Text="{Binding Session.ScanRateHz, StringFormat='스캔 {0:0} /s'}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Classes="icon icon-outline" Text="&#xe20c;" Foreground="{DynamicResource SecondaryForeground}" />
+                            <TextBlock Classes="sub" VerticalAlignment="Center" Text="{Binding Session.ScanCount, StringFormat='받은 스캔 {0}'}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Classes="icon icon-outline" Text="&#xe2fa;" Foreground="{DynamicResource SecondaryForeground}" />
+                            <TextBlock Classes="sub" VerticalAlignment="Center" Text="{Binding Lock.Locked, Converter={StaticResource BoolToLockTextConverter}}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Classes="icon icon-outline" Text="&#xe3ee;" Foreground="{DynamicResource SecondaryForeground}" />
+                            <TextBlock Classes="sub" VerticalAlignment="Center" Text="{Binding Recorder.IsRecording, Converter={x:Static pages:MainViewConverters.RecordingText}}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- 연결 상태 -->
+                    <Border Grid.Row="4" Classes="well" Padding="14" Margin="0 0 0 14">
+                        <StackPanel Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Border Width="9" Height="9" CornerRadius="5" VerticalAlignment="Center"
+                                        Background="{Binding Session.IsConnected, Converter={x:Static pages:MainViewConverters.OnOffBrush}}" />
+                                <TextBlock FontWeight="SemiBold" Text="{Binding Session.Description}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Classes="caption" IsVisible="{Binding BoardSelected}" Text="DHCP 주소를 못 받으면 보드는 192.168.50.200 을 쓴다." />
+                        </StackPanel>
+                    </Border>
+
+                    <IconButton Grid.Row="5" Classes="stretch" IconText="&#xeb5a;" Padding="12 10"
+                                Content="{Binding ConnectButtonText}" Command="{Binding ToggleConnectCommand}" />
+                </Grid>
+            </Border>
+
+            <!-- ========== 본문 ========== -->
+            <Grid Grid.Column="2" RowDefinitions="Auto, *">
+                <!-- 상단 막대 -->
+                <Grid ColumnDefinitions="*, Auto" Margin="24 22 24 0">
+                    <StackPanel>
+                        <TextBlock Classes="h1" Text="{Binding CurrentPage.Title}" />
+                        <TextBlock Classes="sub" Text="{Binding CurrentPage.Subtitle}" Margin="0 2 0 0" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Border Classes="pill" Background="{DynamicResource RedAccent}" IsVisible="{Binding Session.IsSilent}">
+                            <TextBlock Text="보드 응답 없음" Foreground="White" FontWeight="Bold" FontSize="12" />
+                        </Border>
+                        <Border Classes="pill" Background="{DynamicResource AmberAccent}" IsVisible="{Binding HasUnsavedSettings}"
+                                ToolTip.Tip="바뀐 설정이 아직 플래시에 없다. 락이 꺼지면 보드가 스스로 저장한다">
+                            <TextBlock Text="설정 저장 안 됨" Foreground="White" FontWeight="Bold" FontSize="12" />
+                        </Border>
+                        <Border Classes="pill" Background="{DynamicResource CardBackground}">
+                            <TextBlock Classes="sub" Text="{Binding Session.ScanRateHz, StringFormat='{}{0:0} 스캔/s'}" />
+                        </Border>
+                        <Border Classes="pill"
+                                Background="{Binding Lock.Locked, Converter={x:Static pages:MainViewConverters.OnOffBrush}}">
+                            <TextBlock Foreground="White" FontWeight="Bold" FontSize="12"
+                                       Text="{Binding Lock.Locked, Converter={StaticResource BoolToLockTextConverter}}" />
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <ContentControl Grid.Row="1" Content="{Binding CurrentPage}" />
+            </Grid>
+
+            <!-- ========== 활동 패널 ========== -->
+            <Border Grid.Column="3" Background="{DynamicResource CardBackground}" Padding="20 22">
+                <Grid RowDefinitions="Auto, Auto, *">
+                    <Grid ColumnDefinitions="*, Auto">
+                        <TextBlock Classes="h2" Text="활동" />
+                        <IconButton Grid.Column="1" Classes="subtle small" IconText="&#xe4a6;" ToolTip.Tip="지우기"
+                                    Command="{Binding ClearActivityCommand}" />
+                    </Grid>
+                    <Border Grid.Row="1" Classes="pill" Background="{DynamicResource SelectedBackground}"
+                            HorizontalAlignment="Left" Margin="0 12 0 14">
+                        <TextBlock Text="최근" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                    </Border>
+
+                    <!-- 시간줄 -->
+                    <ScrollViewer Grid.Row="2">
+                        <ItemsControl ItemsSource="{Binding ActivityLog.Entries}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="services:ActivityEntry">
+                                    <Grid ColumnDefinitions="22, *">
+                                        <Border Width="1.5" Background="{DynamicResource CardBorder}" HorizontalAlignment="Center" />
+                                        <Border Width="10" Height="10" CornerRadius="5" VerticalAlignment="Top" Margin="0 4 0 0"
+                                                BorderThickness="2" BorderBrush="White"
+                                                Background="{Binding Kind, Converter={x:Static pages:MainViewConverters.ActivityBrush}}" />
+                                        <StackPanel Grid.Column="1" Margin="6 0 0 14">
+                                            <TextBlock Text="{Binding TimeText}" FontSize="11.5" FontWeight="SemiBold"
+                                                       Foreground="{Binding Kind, Converter={x:Static pages:MainViewConverters.ActivityBrush}}" />
+                                            <TextBlock Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" Margin="0 2 0 0"
+                                                       Foreground="{DynamicResource PrimaryForeground}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+
+    <!-- ========== 확인 창 ========== -->
+    <Border IsVisible="{Binding Dialog.IsOpen}" Background="#661E2B3C">
+        <Border Classes="card" Width="420" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel Spacing="12">
+                <TextBlock Classes="h2" Text="{Binding Dialog.Title}" />
+                <TextBlock Text="{Binding Dialog.Message}" TextWrapping="Wrap" LineHeight="20" />
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0 8 0 0">
+                    <IconButton Classes="outline" IconText="&#xe058;" Content="취소" IsCancel="True" Command="{Binding Dialog.CancelCommand}" />
+                    <IconButton Classes="danger line" IconText="&#xe182;" Content="{Binding Dialog.ConfirmText}" Command="{Binding Dialog.ConfirmCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Border>
+    </Panel>
+</UserControl>

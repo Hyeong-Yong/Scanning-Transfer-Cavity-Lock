@@ -10,7 +10,7 @@ namespace StclMonitor.Device
     /// <summary>
     /// Device-level view of the STCL board: request helpers that never throw for a
     /// protocol-level refusal, status polling, waveform chunk reassembly and scan-loss
-    /// accounting. All events are raised on worker threads; the form marshals them.
+    /// accounting. All events are raised on worker threads; DeviceSession marshals them.
     /// </summary>
     public sealed class StclDevice : IDisposable
     {
@@ -117,7 +117,7 @@ namespace StclMonitor.Device
             }
             catch (Exception ex)
             {
-                ErrorReported?.Invoke("Cannot open UDP socket: " + ex.Message, 0);
+                ErrorReported?.Invoke("UDP 소켓을 열 수 없다: " + ex.Message, 0);
                 return false;
             }
 
@@ -337,8 +337,8 @@ namespace StclMonitor.Device
             StclStatus? status = StclStatus.Parse(reply.Value.Payload);
             if (status == null)
             {
-                ErrorReported?.Invoke("STATUS payload too short: " + reply.Value.Payload.Length
-                                      + " B, expected " + StclStatus.Size, 0);
+                ErrorReported?.Invoke("STATUS 응답이 짧다: " + reply.Value.Payload.Length
+                                      + " B, 있어야 할 크기 " + StclStatus.Size, 0);
                 return null;
             }
 
@@ -364,8 +364,8 @@ namespace StclMonitor.Device
             StclAdcConfig? cfg = StclAdcConfig.Parse(reply.Value.Payload);
             if (cfg == null)
             {
-                ErrorReported?.Invoke("ADC_CONFIG payload too short: " + reply.Value.Payload.Length
-                                      + " B, expected " + StclAdcConfig.Size, 0);
+                ErrorReported?.Invoke("ADC_CONFIG 응답이 짧다: " + reply.Value.Payload.Length
+                                      + " B, 있어야 할 크기 " + StclAdcConfig.Size, 0);
             }
             return cfg;
         }
@@ -382,8 +382,8 @@ namespace StclMonitor.Device
             StclDiag? diag = StclDiag.Parse(reply.Value.Payload);
             if (diag == null)
             {
-                ErrorReported?.Invoke("DIAG payload too short: " + reply.Value.Payload.Length
-                                      + " B, expected " + StclDiag.Size, 0);
+                ErrorReported?.Invoke("DIAG 응답이 짧다: " + reply.Value.Payload.Length
+                                      + " B, 있어야 할 크기 " + StclDiag.Size, 0);
             }
             return diag;
         }
@@ -491,7 +491,7 @@ namespace StclMonitor.Device
             catch (Exception ex)
             {
                 // The timer thread has nobody to propagate to; surface it as a local error.
-                ErrorReported?.Invoke("Status poll failed: " + ex.Message, 0);
+                ErrorReported?.Invoke("상태 읽기 실패: " + ex.Message, 0);
             }
             finally
             {
@@ -526,14 +526,14 @@ namespace StclMonitor.Device
                 if (frame.Error == StclCommand.ErrRejected)
                 {
                     // Rejections are normal protocol answers, not faults (PROTOCOL_V2).
-                    ErrorReported?.Invoke(what + " rejected: " + StclCommand.DescribeError(frame.Error),
+                    ErrorReported?.Invoke(what + " 거부됨: " + StclCommand.DescribeError(frame.Error),
                                           StclCommand.ErrRejected);
                     return null;
                 }
 
                 if (!frame.IsOk)
                 {
-                    ErrorReported?.Invoke(what + " failed: " + StclCommand.DescribeError(frame.Error),
+                    ErrorReported?.Invoke(what + " 실패: " + StclCommand.DescribeError(frame.Error),
                                           frame.Error);
                     return null;
                 }
@@ -542,7 +542,7 @@ namespace StclMonitor.Device
             }
             catch (TimeoutException)
             {
-                ErrorReported?.Invoke(what + " timed out after " + retries + " attempt(s)", 0);
+                ErrorReported?.Invoke(what + " 응답 없음 (" + retries + "회 시도)", 0);
                 return null;
             }
             catch (InvalidOperationException ex)
@@ -591,8 +591,8 @@ namespace StclMonitor.Device
             if (scan == null)
             {
                 // Truncated event: count nothing, plot nothing.
-                ErrorReported?.Invoke("SCAN event payload too short: " + frame.Payload.Length
-                                      + " B, expected " + StclScan.Size, 0);
+                ErrorReported?.Invoke("SCAN 이벤트가 짧다: " + frame.Payload.Length
+                                      + " B, 있어야 할 크기 " + StclScan.Size, 0);
                 return;
             }
 
@@ -629,7 +629,7 @@ namespace StclMonitor.Device
             WaveformChunk chunk;
             if (!WaveformChunk.TryParse(frame.Payload, out chunk))
             {
-                ErrorReported?.Invoke("WAVEFORM chunk malformed (" + frame.Payload.Length + " B)", 0);
+                ErrorReported?.Invoke("WAVEFORM 조각이 잘못됐다 (" + frame.Payload.Length + " B)", 0);
                 return;
             }
 
