@@ -1,0 +1,408 @@
+{
+  "groups": {
+    "common": {
+      "title": "공통 (항상 포함)",
+      "tools": [
+        {
+          "name": "git",
+          "exe": [
+            "git"
+          ],
+          "version": "(\\d+\\.\\d+\\.\\d+)",
+          "install": {
+            "Windows": {
+              "kind": "winget",
+              "id": "Git.Git"
+            },
+            "Linux": {
+              "kind": "hint",
+              "text": "sudo apt install git"
+            },
+            "Darwin": {
+              "kind": "hint",
+              "text": "xcode-select --install"
+            }
+          }
+        },
+        {
+          "name": "cmake",
+          "exe": [
+            "cmake"
+          ],
+          "version": "(\\d+\\.\\d+\\.\\d+)",
+          "min": "3.22.0",
+          "dirs": [
+            "{ProgramFiles}/CMake/bin"
+          ],
+          "install": {
+            "Windows": {
+              "kind": "winget",
+              "id": "Kitware.CMake"
+            },
+            "Linux": {
+              "kind": "hint",
+              "text": "sudo apt install cmake"
+            },
+            "Darwin": {
+              "kind": "hint",
+              "text": "brew install cmake"
+            }
+          }
+        },
+        {
+          "name": "ninja",
+          "exe": [
+            "ninja"
+          ],
+          "version": "(\\d+\\.\\d+\\.\\d+)",
+          "min": "1.10.0",
+          "install": {
+            "Windows": {
+              "kind": "winget",
+              "id": "Ninja-build.Ninja"
+            },
+            "Linux": {
+              "kind": "hint",
+              "text": "sudo apt install ninja-build"
+            },
+            "Darwin": {
+              "kind": "hint",
+              "text": "brew install ninja"
+            }
+          }
+        },
+        {
+          "name": "arm-none-eabi-gcc",
+          "exe": [
+            "arm-none-eabi-gcc"
+          ],
+          "version": "(\\d+\\.\\d+\\.\\d+)",
+          "min": "13.2.0",
+          "dirs": [
+            "{TOOLS}/arm-gnu-toolchain/bin"
+          ],
+          "env": {
+            "ARM_TOOLCHAIN_DIR": ".."
+          },
+          "user_path": true,
+          "install": {
+            "*": {
+              "kind": "archive",
+              "dest": "arm-gnu-toolchain",
+              "files": {
+                "Windows-x86_64": {
+                  "url": "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-mingw-w64-x86_64-arm-none-eabi.zip",
+                  "sha256": "7936cac895611023ffb22a64b8e426098c7104cb689778c1894572ca840b9ece"
+                },
+                "Linux-x86_64": {
+                  "url": "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz",
+                  "sha256": "597893282ac8c6ab1a4073977f2362990184599643b4c5ee34870a8215783a16"
+                },
+                "Linux-aarch64": {
+                  "url": "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-aarch64-arm-none-eabi.tar.xz",
+                  "sha256": "d061559d814b205ed30c5b7c577c03317ec447ca51cd5a159d26b12a5bbeb20c"
+                },
+                "Darwin-arm64": {
+                  "url": "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-darwin-arm64-arm-none-eabi.tar.xz",
+                  "sha256": "1938a84b7105c192e3fb4fa5e893ba25f425f7ddab40515ae608cd40f68669a8"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "openocd",
+          "exe": [
+            "openocd"
+          ],
+          "version": "(\\d+\\.\\d+\\.\\d+)",
+          "min": "0.12.0",
+          "dirs": [
+            "{TOOLS}/openocd/bin"
+          ],
+          "user_path": true,
+          "optional": true,
+          "install": {
+            "*": {
+              "kind": "archive",
+              "dest": "openocd",
+              "files": {
+                "Windows-x86_64": {
+                  "url": "https://github.com/xpack-dev-tools/openocd-xpack/releases/download/v0.12.0-7/xpack-openocd-0.12.0-7-win32-x64.zip",
+                  "sha256": "6bfd3c97135aafef8affc9af1acf34fd0e2b9ca26044506f6abd7f95b7630052"
+                },
+                "Linux-x86_64": {
+                  "url": "https://github.com/xpack-dev-tools/openocd-xpack/releases/download/v0.12.0-7/xpack-openocd-0.12.0-7-linux-x64.tar.gz",
+                  "sha256": "94b3790983beaf8ed57e646c0620dd66d705fddae03d290823a6ed3b439468d6"
+                },
+                "Linux-aarch64": {
+                  "url": "https://github.com/xpack-dev-tools/openocd-xpack/releases/download/v0.12.0-7/xpack-openocd-0.12.0-7-linux-arm64.tar.gz",
+                  "sha256": "db73a3ab91c556ecec2405a7e02d404b11139df6aba1031cad94a7e6766d06cc"
+                },
+                "Darwin-arm64": {
+                  "url": "https://github.com/xpack-dev-tools/openocd-xpack/releases/download/v0.12.0-7/xpack-openocd-0.12.0-7-darwin-arm64.tar.gz",
+                  "sha256": "667342c086984f3e5a55b4e0d5f711add13fb04de040fca493303000e6c19327"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "vscode",
+          "exe": [
+            "code"
+          ],
+          "dirs": [
+            "{LOCALAPPDATA}/Programs/Microsoft VS Code/bin",
+            "{ProgramFiles}/Microsoft VS Code/bin"
+          ],
+          "optional": true,
+          "install": {
+            "Windows": {
+              "kind": "winget",
+              "id": "Microsoft.VisualStudioCode"
+            },
+            "Linux": {
+              "kind": "page",
+              "url": "https://code.visualstudio.com/download",
+              "text": ""
+            },
+            "Darwin": {
+              "kind": "hint",
+              "text": "brew install --cask visual-studio-code"
+            }
+          }
+        }
+      ],
+      "extensions": [
+        "ms-vscode.cpptools",
+        "marus25.cortex-debug"
+      ]
+    },
+    "jlink": {
+      "title": "SEGGER J-Link (제조사 공용 프로브)",
+      "tools": [
+        {
+          "name": "J-Link",
+          "exe": [
+            "JLinkGDBServerCL",
+            "JLinkGDBServerCLExe"
+          ],
+          "dirs": [
+            "{ProgramFiles}/SEGGER/JLink*",
+            "{ProgramFiles(x86)}/SEGGER/JLink*",
+            "{HOME}/SEGGER/JLink*",
+            "/opt/SEGGER/JLink*",
+            "/Applications/SEGGER/JLink*"
+          ],
+          "install": {
+            "Windows": {
+              "kind": "winget",
+              "id": "NordicSemiconductor.JLink"
+            },
+            "*": {
+              "kind": "page",
+              "url": "https://www.segger.com/downloads/jlink/",
+              "text": ""
+            }
+          }
+        }
+      ]
+    },
+    "stm32": {
+      "title": "ST STM32 (ST-LINK)",
+      "extensions": [
+        "stmicroelectronics.stm32-vscode-extension"
+      ],
+      "cube": true,
+      "tools": []
+    },
+    "nxp": {
+      "title": "NXP LPC / i.MX RT / MCX (MCU-Link, LPC-Link2)",
+      "extensions": [
+        "NXPSemiconductors.mcuxpresso"
+      ],
+      "tools": [
+        {
+          "name": "LinkServer",
+          "exe": [
+            "LinkServer"
+          ],
+          "dirs": [
+            "C:/nxp/LinkServer*",
+            "/usr/local/LinkServer*"
+          ],
+          "optional": true,
+          "install": {
+            "*": {
+              "kind": "page",
+              "url": "https://mcuxpresso.nxp.com/linkserver/latest/Readme.html",
+              "text": "VSCode 의 MCUXpresso 확장 > MCUXpresso Installer 에서 LinkServer 를 골라 설치한다"
+            }
+          }
+        }
+      ]
+    },
+    "ti": {
+      "title": "TI MSPM0 / Sitara / C2000 (XDS110)",
+      "tools": [
+        {
+          "name": "Code Composer Studio",
+          "exe": [],
+          "dirs": [
+            "C:/ti/ccs*",
+            "{HOME}/ti/ccs*",
+            "/opt/ti/ccs*",
+            "/Applications/ti/ccs*"
+          ],
+          "install": {
+            "*": {
+              "kind": "page",
+              "url": "https://www.ti.com/tool/CCSTUDIO",
+              "text": "설치할 때 쓰는 제품군과 XDS 프로브 지원을 고른다"
+            }
+          }
+        },
+        {
+          "name": "UniFlash",
+          "exe": [],
+          "dirs": [
+            "C:/ti/uniflash*",
+            "{HOME}/ti/uniflash*",
+            "/opt/ti/uniflash*"
+          ],
+          "optional": true,
+          "install": {
+            "*": {
+              "kind": "page",
+              "url": "https://www.ti.com/tool/UNIFLASH",
+              "text": ""
+            }
+          }
+        }
+      ]
+    },
+    "zynq": {
+      "title": "AMD Zynq-7000 PS (Cortex-A9)",
+      "tools": [
+        {
+          "name": "Vitis Embedded",
+          "exe": [
+            "vitis",
+            "xsct"
+          ],
+          "dirs": [
+            "C:/Xilinx/Vitis/*/bin",
+            "C:/Xilinx/*/Vitis/bin",
+            "C:/AMDDesignTools/*/Vitis/bin",
+            "/opt/Xilinx/Vitis/*/bin",
+            "/opt/Xilinx/*/Vitis/bin",
+            "/tools/Xilinx/Vitis/*/bin",
+            "/tools/Xilinx/*/Vitis/bin"
+          ],
+          "install": {
+            "*": {
+              "kind": "page",
+              "url": "https://www.amd.com/en/products/software/adaptive-socs-and-fpgas/vitis/vitis-embedded.html",
+              "text": "AMD 계정이 필요하다. Vitis Embedded Development 를 고르고 케이블 드라이버를 함께 설치한다"
+            }
+          }
+        }
+      ]
+    },
+    "zynqmp": {
+      "title": "AMD Zynq UltraScale+ PS (Cortex-A53 + R5)",
+      "tools": [
+        {
+          "name": "aarch64-none-elf-gcc",
+          "exe": [
+            "aarch64-none-elf-gcc"
+          ],
+          "version": "(\\d+\\.\\d+\\.\\d+)",
+          "min": "13.2.0",
+          "dirs": [
+            "{TOOLS}/aarch64-none-elf/bin"
+          ],
+          "user_path": true,
+          "install": {
+            "*": {
+              "kind": "archive",
+              "dest": "aarch64-none-elf",
+              "files": {
+                "Windows-x86_64": {
+                  "url": "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-mingw-w64-x86_64-aarch64-none-elf.zip",
+                  "sha256": "6f6cfd8732d7f5b5ef62ad0663bfe0ad5b89ee3a123ff3f6feda7d8018dd48c1"
+                },
+                "Linux-x86_64": {
+                  "url": "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-aarch64-none-elf.tar.xz",
+                  "sha256": "66f7ce7c1bf662f589a4caf440812375f3cd8000a033ccf0971127a0726d6921"
+                },
+                "Linux-aarch64": {
+                  "url": "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-aarch64-aarch64-none-elf.tar.xz",
+                  "sha256": "46195685b6aec1077e3f1b7706b43a6aa1fef4d8d3bff3a411b7dad1c5b1196b"
+                },
+                "Darwin-arm64": {
+                  "url": "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-darwin-arm64-aarch64-none-elf.tar.xz",
+                  "sha256": "37084c99bc05fda43a6c48900c638ae4fd6d93e2287ceb3e9bcda55437f1aadd"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Vitis Embedded",
+          "exe": [
+            "vitis",
+            "xsct"
+          ],
+          "dirs": [
+            "C:/Xilinx/Vitis/*/bin",
+            "C:/Xilinx/*/Vitis/bin",
+            "C:/AMDDesignTools/*/Vitis/bin",
+            "/opt/Xilinx/Vitis/*/bin",
+            "/opt/Xilinx/*/Vitis/bin",
+            "/tools/Xilinx/Vitis/*/bin",
+            "/tools/Xilinx/*/Vitis/bin"
+          ],
+          "install": {
+            "*": {
+              "kind": "page",
+              "url": "https://www.amd.com/en/products/software/adaptive-socs-and-fpgas/vitis/vitis-embedded.html",
+              "text": "AMD 계정이 필요하다. Vitis Embedded Development 를 고르고 케이블 드라이버를 함께 설치한다"
+            }
+          }
+        }
+      ]
+    },
+    "dotnet": {
+      "title": "C# PC 프로그램",
+      "tools": [
+        {
+          "name": ".NET SDK",
+          "exe": [
+            "dotnet"
+          ],
+          "args": [
+            "--list-sdks"
+          ],
+          "version": "(?m)^(10\\.\\d+\\.\\d+)",
+          "min": "10.0.0",
+          "dirs": [
+            "{ProgramFiles}/dotnet"
+          ],
+          "install": {
+            "Windows": {
+              "kind": "winget",
+              "id": "Microsoft.DotNet.SDK.10"
+            },
+            "*": {
+              "kind": "page",
+              "url": "https://dotnet.microsoft.com/download/dotnet/10.0",
+              "text": ""
+            }
+          }
+        }
+      ]
+    }
+  }
+}

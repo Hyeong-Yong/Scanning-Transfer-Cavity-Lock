@@ -1,0 +1,49 @@
+{
+  "groups": [
+    "stm32",
+    "jlink",
+    "dotnet"
+  ],
+  "cube_project": "Firmware",
+  "files": [
+    {
+      "url": "https://raw.githubusercontent.com/cmsis-svd/cmsis-svd-data/main/data/STMicro/STM32H7x7_CM7.svd",
+      "dest": "Firmware/tools/svd/STM32H7x7_CM7.svd"
+    }
+  ],
+  "build": [
+    {
+      "title": "펌웨어 (CM7, Debug)",
+      "cwd": "Firmware",
+      "commands": [
+        [
+          "cmake",
+          "--preset",
+          "Debug"
+        ],
+        [
+          "cmake",
+          "--build",
+          "--preset",
+          "Debug"
+        ]
+      ],
+      "output": "Firmware/CM7/build/Debug/stm32h747_CM7.elf"
+    },
+    {
+      "title": "PC 모니터 (Release)",
+      "os": "Windows",
+      "cwd": "Software",
+      "commands": [
+        [
+          "dotnet",
+          "build",
+          "ScanningTransferCavityLockMonitor.csproj",
+          "-c",
+          "Release"
+        ]
+      ],
+      "output": "Software/bin/Release/net10.0-windows/Scanning Transfer Cavity Lock Monitor.exe"
+    }
+  ]
+}
