@@ -1,0 +1,109 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="760"
+             xmlns:pages="clr-namespace:StclMonitor.ViewModels.Pages"
+             xmlns:design="clr-namespace:StclMonitor.Design"
+             xmlns:plots="clr-namespace:StclMonitor.Views.Plots"
+             x:DataType="pages:AcquisitionPageViewModel"
+             x:Class="StclMonitor.Views.Pages.AcquisitionPageView"
+             d:DataContext="{x:Static design:DesignData.AcquisitionPageViewModel}">
+
+    <Grid ColumnDefinitions="336, *" Margin="24 20 24 24" ColumnSpacing="16">
+
+        <ScrollViewer>
+            <StackPanel Spacing="16" Margin="0 0 14 0">
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="스트리밍" />
+                        <CheckBox Content="스캔 결과와 함께 파형도 받기" IsChecked="{Binding SendWaveform}" />
+                        <SettingRow DataContext="{Binding WaveformBins}" />
+                        <SettingRow DataContext="{Binding WaveformInterval}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0 4 0 0">
+                            <IconButton IconText="&#xe3d0;" Content="시작" Command="{Binding StartCommand}" />
+                            <IconButton Classes="outline" IconText="&#xe46c;" Content="멈춤" Command="{Binding StopCommand}" />
+                            <IconButton Classes="outline" IconText="&#xe094;" Content="설정 적용" Command="{Binding ApplyStreamCommand}" />
+                        </StackPanel>
+                        <IconButton Classes="subtle small" IconText="&#xe10e;" Content="파형 한 장만 받기" Command="{Binding RequestWaveformCommand}" />
+                        <TextBlock Classes="caption" Text="구간 수는 64 ~ 1024 이고 보드가 8 의 배수로 내린다. 멈춰도 락은 그대로 유지된다." />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="ADC 분해능" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ComboBox SelectedIndex="{Binding AdcBitsIndex}" MinWidth="110">
+                                <ComboBoxItem Content="12 bit" />
+                                <ComboBoxItem Content="16 bit" />
+                            </ComboBox>
+                            <IconButton Classes="outline" IconText="&#xeaf0;" Content="바꾸기" Command="{Binding ApplyAdcCommand}" />
+                        </StackPanel>
+                        <TextBlock Classes="caption" Text="{Binding AdcInfoText}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="h3" Text="CSV 기록" />
+                        <IconButton Classes="outline" IconText="&#xe3ee;"
+                                    Content="{Binding Recorder.IsRecording, Converter={x:Static pages:MainViewConverters.RecordButtonText}}"
+                                    Command="{Binding ToggleRecordingCommand}" />
+                        <TextBlock Classes="sub" Text="{Binding Recorder.RowCount, StringFormat='{}{0}줄'}" />
+                        <TextBlock Classes="caption" Text="{Binding Recorder.FilePath}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Column="1" RowDefinitions="*, Auto" RowSpacing="16">
+            <Border Classes="card">
+                <Grid RowDefinitions="Auto, Auto, *">
+                    <Grid ColumnDefinitions="*, Auto">
+                        <TextBlock Classes="h2" Text="스캔 파형" />
+                        <TextBlock Grid.Column="1" Classes="sub" VerticalAlignment="Center" Text="{Binding FrameText}" />
+                    </Grid>
+                    <WrapPanel Grid.Row="1" Margin="0 8 0 0">
+                    <Border Classes="pill" Background="{DynamicResource SelectedBackground}" Margin="0 0 8 4">
+                        <TextBlock FontSize="12" Foreground="{DynamicResource AccentBrush}" Text="{Binding ScanCountText}" />
+                    </Border>
+                    <Border Classes="pill" Background="{DynamicResource MainBackground}" Margin="0 0 8 4">
+                        <TextBlock FontSize="12" Text="{Binding DroppedText}" />
+                    </Border>
+                    <Border Classes="pill" Background="{DynamicResource MainBackground}" Margin="0 0 8 4">
+                        <TextBlock FontSize="12" Text="{Binding LastPeakText}" />
+                    </Border>
+                    <Border Classes="pill" Background="{DynamicResource MainBackground}" Margin="0 0 8 4">
+                        <TextBlock FontSize="12" Text="{Binding AveragePointsText}" />
+                    </Border>
+                    </WrapPanel>
+                    <plots:WaveformPlot Grid.Row="2" Session="{Binding Session}" Margin="0 6 0 0" />
+                </Grid>
+            </Border>
+
+            <Border Grid.Row="1" Classes="card">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*, Auto">
+                        <TextBlock Classes="h3" Text="피크 위치 (µs)" />
+                        <IconButton Grid.Column="1" Classes="subtle small" IconText="&#xe1ca;" Content="여섯 개 모두 복사" Command="{Binding CopyAllPeaksCommand}" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Peaks}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="2" Columns="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="pages:PeakRow">
+                                <Button Classes="list-item" Padding="8 6" Command="{Binding CopyCommand}" ToolTip.Tip="누르면 복사한다">
+                                    <StackPanel>
+                                        <TextBlock Classes="caption" Text="{Binding Name}" />
+                                        <TextBlock Classes="value" Text="{Binding Time}" />
+                                        <TextBlock Classes="caption" Text="{Binding Points, StringFormat='점 {0}'}" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

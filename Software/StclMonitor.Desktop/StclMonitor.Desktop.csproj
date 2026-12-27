@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 실행 파일. 앱 내용은 StclMonitor 라이브러리에 있다 -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\StclMonitor\Assets\Images\icon.ico</ApplicationIcon>
+    <RootNamespace>StclMonitor.Desktop</RootNamespace>
+    <!-- App.config 는 "<AssemblyName>.dll.config" 로 복사되고, 프로그램은 그 파일을 읽고 쓴다 -->
+    <AssemblyName>Scanning Transfer Cavity Lock Monitor</AssemblyName>
+    <SatelliteResourceLanguages>en;ko</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" />
+    <ProjectReference Include="..\StclMonitor\StclMonitor.csproj" />
+  </ItemGroup>
+</Project>

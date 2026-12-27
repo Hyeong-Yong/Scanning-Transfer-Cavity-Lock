@@ -1,0 +1,112 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Design.PreviewWith>
+        <StackPanel Orientation="Horizontal" Spacing="16" Margin="20">
+            <Button Classes="tile">
+                <StackPanel>
+                    <Border Classes="tile-icon" Background="#35C58A"><TextBlock Classes="icon" Text="&#xe3d0;" /></Border>
+                    <TextBlock Classes="tile-text" Text="시작" />
+                </StackPanel>
+            </Button>
+            <Button Classes="list-item" Content="시뮬레이터" />
+        </StackPanel>
+    </Design.PreviewWith>
+
+    <!-- 빠른 실행 타일: 색 아이콘 상자 + 아래 글자 -->
+    <Style Selector="Button.tile">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}"
+                                  Padding="{TemplateBinding Padding}" CornerRadius="{DynamicResource CornerMd}"
+                                  Content="{TemplateBinding Content}" />
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <!-- Fluent 기본 회색 배경을 지운다 -->
+    <Style Selector="Button.tile:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.tile:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.tile:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.tile:pointerover">
+        <Setter Property="RenderTransform" Value="translateY(-2px)" />
+    </Style>
+    <Style Selector="Button.tile:disabled">
+        <Setter Property="Opacity" Value="0.4" />
+    </Style>
+    <Style Selector="Border.tile-icon">
+        <Setter Property="Width" Value="48" />
+        <Setter Property="Height" Value="48" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CornerMd}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="BoxShadow" Value="0 4 10 0 #1A2F5B8C" />
+    </Style>
+    <Style Selector="Border.tile-icon > TextBlock">
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.tile-text">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Margin" Value="0 8 0 0" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryForeground}" />
+    </Style>
+
+    <!-- 장치 패널의 항목 (선택되면 연한 파랑) -->
+    <Style Selector="Button.list-item">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="Padding" Value="10 8" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CornerMd}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.list-item:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource HoverBackground}" />
+    </Style>
+    <Style Selector="Button.list-item:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.list-item:disabled:not(.selected)">
+        <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="Button.list-item.selected:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SelectedBackground}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryForeground}" />
+    </Style>
+    <Style Selector="Button.list-item.selected">
+        <Setter Property="Background" Value="{DynamicResource SelectedBackground}" />
+    </Style>
+    <Style Selector="Button.list-item.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SelectedBackground}" />
+    </Style>
+
+    <!-- 설정 줄의 보드 값: 평소에는 글자처럼, 올리면 버튼처럼 -->
+    <Style Selector="Button.board-value">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryForeground}" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Right" />
+        <Setter Property="Padding" Value="6 4" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.board-value:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource HoverBackground}" />
+    </Style>
+    <Style Selector="Button.board-value:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+
+    <!-- 일반 Button 을 둥글고 평평하게 -->
+    <Style Selector="Button:not(.tile):not(.list-item)">
+        <Setter Property="CornerRadius" Value="{DynamicResource CornerSm}" />
+    </Style>
+</Styles>

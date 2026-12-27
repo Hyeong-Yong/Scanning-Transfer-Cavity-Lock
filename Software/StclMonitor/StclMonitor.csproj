@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 화면, ViewModel, 장치 통신이 모두 들어 있는 라이브러리. 실행 파일은 StclMonitor.Desktop -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <RootNamespace>StclMonitor</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="ScottPlot.Avalonia" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\Fonts\Phosphor.ttf" />
+    <AvaloniaResource Include="Assets\Fonts\Phosphor-Fill.ttf" />
+    <AvaloniaResource Include="Assets\Images\icon.ico" />
+    <!-- Pretendard (SIL OFL 1.1): 화면은 리소스로, 그래프(ScottPlot/SkiaSharp)는 실행 폴더의 파일로 읽는다 -->
+    <AvaloniaResource Include="Assets\Fonts\Pretendard\*.otf" />
+    <None Include="Assets\Fonts\Pretendard\*.otf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\Fonts\Pretendard\LICENSE-Pretendard.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

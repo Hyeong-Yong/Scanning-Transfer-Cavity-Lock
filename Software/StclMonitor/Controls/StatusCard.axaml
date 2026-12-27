@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="240" d:DesignHeight="110"
+             x:Class="StclMonitor.Controls.StatusCard"
+             xmlns:controls="clr-namespace:StclMonitor.Controls"
+             x:DataType="controls:StatusCard">
+
+    <UserControl.Styles>
+        <!-- 보통 카드 -->
+        <Style Selector="Border#CardRoot">
+            <Setter Property="Background" Value="{DynamicResource CardBackground}" />
+            <Setter Property="BoxShadow" Value="0 4 14 0 #142F5B8C" />
+        </Style>
+        <Style Selector="Border#CardRoot TextBlock.header">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryForeground}" />
+        </Style>
+        <Style Selector="Border#CardRoot TextBlock.subtitle">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryForeground}" />
+        </Style>
+        <Style Selector="Border#CardRoot TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style Selector="Border#CardRoot controls|RingGauge">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryForeground}" />
+            <Setter Property="Track" Value="{DynamicResource GaugeTrack}" />
+        </Style>
+
+        <!-- 강조 카드 (파란 배경) -->
+        <Style Selector="Border#CardRoot.highlighted">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BoxShadow" Value="0 8 20 0 #553B8EEA" />
+        </Style>
+        <Style Selector="Border#CardRoot.highlighted TextBlock">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Border#CardRoot.highlighted TextBlock.subtitle">
+            <Setter Property="Foreground" Value="#D6E7FB" />
+        </Style>
+        <Style Selector="Border#CardRoot.highlighted Border#IconBadge">
+            <Setter Property="Background" Value="{DynamicResource WhiteTranslucent}" />
+        </Style>
+        <Style Selector="Border#CardRoot.highlighted controls|RingGauge">
+            <Setter Property="Stroke" Value="White" />
+            <Setter Property="Track" Value="{DynamicResource WhiteTranslucent}" />
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+    </UserControl.Styles>
+
+    <Border Name="CardRoot" CornerRadius="{DynamicResource CornerLg}" Padding="18 16"
+            Classes.highlighted="{Binding $parent[controls:StatusCard].IsHighlighted}">
+        <Grid ColumnDefinitions="*, Auto">
+            <StackPanel Spacing="2">
+                <Border Name="IconBadge" Width="30" Height="30" CornerRadius="8" HorizontalAlignment="Left"
+                        Background="{DynamicResource HoverBackground}" Margin="0 0 0 8">
+                    <TextBlock Text="{Binding $parent[controls:StatusCard].IconText}" FontFamily="{DynamicResource PhosphorFill}"
+                               FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="{Binding $parent[controls:StatusCard].AccentBrush}" />
+                </Border>
+                <TextBlock Classes="header" Text="{Binding $parent[controls:StatusCard].Header}" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Classes="subtitle" Text="{Binding $parent[controls:StatusCard].Value}" FontSize="12" />
+                <TextBlock Classes="subtitle" Text="{Binding $parent[controls:StatusCard].Subtitle}" FontSize="11" />
+            </StackPanel>
+            <controls:RingGauge Name="Gauge" Grid.Column="1" Width="46" Height="46" VerticalAlignment="Center" Margin="8 0 0 0"
+                                StrokeThickness="4" FontSize="10"
+                                Value="{Binding $parent[controls:StatusCard].GaugeValue}"
+                                Text="{Binding $parent[controls:StatusCard].GaugeText}"
+                                Stroke="{Binding $parent[controls:StatusCard].AccentBrush}"
+                                />
+        </Grid>
+    </Border>
+</UserControl>

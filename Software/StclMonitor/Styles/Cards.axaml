@@ -1,0 +1,29 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Design.PreviewWith>
+        <Border Background="#F4F7FB" Padding="20">
+            <Border Classes="card" Width="200" Height="80" />
+        </Border>
+    </Design.PreviewWith>
+
+    <!-- 흰 둥근 카드 -->
+    <Style Selector="Border.card">
+        <Setter Property="Background" Value="{DynamicResource CardBackground}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CornerLg}" />
+        <Setter Property="Padding" Value="{DynamicResource CardPadding}" />
+        <Setter Property="BoxShadow" Value="0 4 14 0 #142F5B8C" />
+    </Style>
+
+    <!-- 연한 칸 (카드 안의 묶음) -->
+    <Style Selector="Border.well">
+        <Setter Property="Background" Value="{DynamicResource MainBackground}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CornerMd}" />
+        <Setter Property="Padding" Value="12 10" />
+    </Style>
+
+    <!-- 상태 알약 -->
+    <Style Selector="Border.pill">
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="10 3" />
+    </Style>
+</Styles>

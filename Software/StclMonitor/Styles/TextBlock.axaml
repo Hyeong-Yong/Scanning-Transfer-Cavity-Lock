@@ -1,0 +1,40 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Design.PreviewWith>
+        <StackPanel Spacing="8" Margin="20">
+            <TextBlock Classes="label" Text="샘플레이트 (Hz)" />
+            <TextBlock Classes="caption" Text="멈춤은 락도 끈다" />
+            <TextBlock Classes="value" Text="2512.55 틱" />
+        </StackPanel>
+    </Design.PreviewWith>
+
+    <Style Selector="TextBlock">
+        <Setter Property="FontSize" Value="13" />
+    </Style>
+
+    <!-- 설정 칸 이름 -->
+    <Style Selector="TextBlock.label">
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryForeground}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Margin" Value="0 0 10 0" />
+    </Style>
+
+    <!-- 설명 -->
+    <Style Selector="TextBlock.caption">
+        <Setter Property="Foreground" Value="{DynamicResource LabelForeground}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!-- 읽기 값 -->
+    <Style Selector="TextBlock.value">
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryForeground}" />
+    </Style>
+
+    <Style Selector="TextBlock.mono">
+        <Setter Property="FontFamily" Value="{DynamicResource MonoFontFamily}" />
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+</Styles>
