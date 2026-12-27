@@ -9,11 +9,13 @@
 
 uint32_t millis(void) { return 0; }
 void delay(uint32_t ms) { (void)ms; }
-void dacWriteVoltage_A(int32_t mv) { (void)mv; }
-void dacWriteVoltage_B(int32_t mv) { (void)mv; }
-void dacWriteVoltage_AB(int32_t mv) { (void)mv; }
-void dac8562_writeVoltage_A(int32_t mv) { (void)mv; }
-void dac8562_writeVoltage_B(int32_t mv) { (void)mv; }
+void dacWriteVoltage_A(float mv) { (void)mv; }
+void dacWriteVoltage_B(float mv) { (void)mv; }
+void dacWriteVoltage_AB(float mv) { (void)mv; }
+/* Last value handed to the external DAC, to check it against the reported one. */
+static float dac_a_mv, dac_b_mv;
+void dac8562_writeVoltage_A(float mv) { dac_a_mv = mv; }
+void dac8562_writeVoltage_B(float mv) { dac_b_mv = mv; }
 bool cliAdd(const char *s, void (*f)(cli_args_t *)) { (void)s; (void)f; return true; }
 bool cliOpen(uint8_t ch, uint32_t baud) { (void)ch; (void)baud; return true; }
 void cliPrintf(const char *fmt, ...) { (void)fmt; }
@@ -89,6 +91,16 @@ int main(void)
          r3.laser_error, r3.laser_integral, r3.laser_out_mv);
   if (fabs(r3.laser_error - r2.laser_error) > 1e-6) { printf("FAIL: error moved without input\n"); fail++; }
   if (!(fabs(r3.laser_out_mv) < fabs(r2.laser_out_mv))) { printf("FAIL: derivative kick did not decay\n"); fail++; }
+
+  /* A sub-millivolt command must reach the DAC unchanged, not cut to whole mV. */
+  stcl_pi_gains_t small = { 1.0f, 0.01f, 20.0f, 0.0f, 0.0f };
+  stclSetPiGains(&small);
+  stclProcessScan(buf, N);
+  stcl_scan_result_t rs; stclGetLastResult(&rs);
+  printf("sub-mV     : las_mv=%.4f dac=%.4f, cav_mv=%.4f dac=%.4f\n",
+         rs.laser_out_mv, dac_b_mv, rs.cavity_out_mv, dac_a_mv);
+  if (!(fabs(rs.laser_out_mv) > 0.1f && fabs(rs.laser_out_mv) < 1.0f)) { printf("FAIL: test point is not sub-mV\n"); fail++; }
+  if (dac_b_mv != rs.laser_out_mv || dac_a_mv != rs.cavity_out_mv) { printf("FAIL: DAC value differs from the reported output\n"); fail++; }
 
   /* Unlock: outputs park, integral and derivative memory clear. */
   stclSetLockEnable(false);
