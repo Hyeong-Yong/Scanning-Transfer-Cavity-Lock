@@ -408,7 +408,7 @@ static float stclFitPeak(const uint16_t *buf, int lo, int hi, int idx)
 // ---------------------------------------------------------------------------
 // DAC output dispatch (item 4: UART-selectable internal DAC vs external DAC8562)
 // ---------------------------------------------------------------------------
-static void stclDacWrite(uint8_t ch, int32_t millivolt)
+static void stclDacWrite(uint8_t ch, float millivolt)
 {
   if (g_dac_mode == STCL_DAC_MODE_INTERNAL)
   {
@@ -427,10 +427,10 @@ static void stclDacWriteAllSafe(void)
   /* Both output backends can be wired on the board. Clear both whenever the
    * selected backend changes or feedback is explicitly stopped, otherwise the
    * now-inactive DAC can remain parked at its previous actuator voltage. */
-  dacWriteVoltage_A((int32_t)STCL_DEFAULT_OFFSET_MV);
-  dacWriteVoltage_B((int32_t)STCL_DEFAULT_OFFSET_MV);
-  dac8562_writeVoltage_A((int32_t)STCL_DEFAULT_OFFSET_MV);
-  dac8562_writeVoltage_B((int32_t)STCL_DEFAULT_OFFSET_MV);
+  dacWriteVoltage_A(STCL_DEFAULT_OFFSET_MV);
+  dacWriteVoltage_B(STCL_DEFAULT_OFFSET_MV);
+  dac8562_writeVoltage_A(STCL_DEFAULT_OFFSET_MV);
+  dac8562_writeVoltage_B(STCL_DEFAULT_OFFSET_MV);
 }
 
 // ---------------------------------------------------------------------------
@@ -578,8 +578,8 @@ void stclProcessScan(const uint16_t *buf, uint32_t len)
     r.cavity_out_mv = STCL_DEFAULT_OFFSET_MV;
     r.laser_out_mv  = STCL_DEFAULT_OFFSET_MV;
 
-    stclDacWrite(STCL_CH_CAVITY, (int32_t)r.cavity_out_mv);
-    stclDacWrite(STCL_CH_LASER,  (int32_t)r.laser_out_mv);
+    stclDacWrite(STCL_CH_CAVITY, r.cavity_out_mv);
+    stclDacWrite(STCL_CH_LASER,  r.laser_out_mv);
   }
   else if (have_up && have_dn)
   {
@@ -617,8 +617,8 @@ void stclProcessScan(const uint16_t *buf, uint32_t len)
     r.laser_out_mv = stclClampF(STCL_DEFAULT_OFFSET_MV + laser_ctrl,
                                  -STCL_OUTPUT_LIMIT_MV, STCL_OUTPUT_LIMIT_MV);
 
-    stclDacWrite(STCL_CH_CAVITY, (int32_t)r.cavity_out_mv);
-    stclDacWrite(STCL_CH_LASER,  (int32_t)r.laser_out_mv);
+    stclDacWrite(STCL_CH_CAVITY, r.cavity_out_mv);
+    stclDacWrite(STCL_CH_LASER,  r.laser_out_mv);
   }
   else
   {
@@ -1329,7 +1329,7 @@ void cliStcl(cli_args_t *args)
       cliPrintf("scan #%u : cavity=%.3f R_up=%.6f R_dn=%.6f R_final=%.6f peaks=0x%02X\n",
                 (unsigned)r.scan_seq, r.cavity_pos, r.r_up, r.r_dn,
                 r.r_final, r.peaks_valid);
-      cliPrintf("output  : cavity=%.1fmV laser=%.1fmV\n",
+      cliPrintf("output  : cavity=%.3fmV laser=%.3fmV\n",
                 r.cavity_out_mv, r.laser_out_mv);
     }
     else

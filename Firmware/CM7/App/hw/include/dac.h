@@ -13,9 +13,9 @@
 #define DAC_MAX_CH    HW_DAC_MAX_CH
 
 void dacInit(void);
-void dacWriteVoltage_A(int32_t millivolt);  // DAC1_OUT1 (PA4)  - Cavity PZT
-void dacWriteVoltage_B(int32_t millivolt);  // DAC1_OUT2 (PA5)  - Slave laser current
-void dacWriteVoltage_AB(int32_t millivolt);
+void dacWriteVoltage_A(float millivolt);  // DAC1_OUT1 (PA4)  - Cavity PZT
+void dacWriteVoltage_B(float millivolt);  // DAC1_OUT2 (PA5)  - Slave laser current
+void dacWriteVoltage_AB(float millivolt);
 
 #endif
 

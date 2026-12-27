@@ -22,7 +22,8 @@
 static bool dac8562_writeFrame(uint8_t cmd_byte, uint16_t data_byte);
 static void dac8562_writeReg(uint8_t cmd_byte, uint16_t data_byte );
 static void dac8562_writeData(uint8_t cmd_byte, uint16_t input);
-static uint16_t dac8562_voltageConvert(int32_t voltage);
+static float dac8562_sanitize(float millivolt);
+static uint16_t dac8562_voltageConvert(float millivolt);
 
  #ifdef _USE_HW_CLI
  static void cliDAC8562(cli_args_t *args);
@@ -80,35 +81,35 @@ static void dac8562_writeData(uint8_t cmd_byte, uint16_t input) {
 
 
 
- void dac8562_writeVoltage_A(int32_t voltage) {
-	 if (voltage > 10000 || voltage < -10000) voltage = 0;
-	 dac8562_writeData(CMD_SETA_UPDATEA, dac8562_voltageConvert(voltage));
-     voltage_A = (float)voltage / 1000.0f;
+ void dac8562_writeVoltage_A(float millivolt) {
+	 millivolt = dac8562_sanitize(millivolt);
+	 dac8562_writeData(CMD_SETA_UPDATEA, dac8562_voltageConvert(millivolt));
+     voltage_A = millivolt / 1000.0f;
  }
 
- void dac8562_writeVoltage_B(int32_t voltage) {
-	 if (voltage > 10000 || voltage < -10000) voltage = 0;
-     dac8562_writeData(CMD_SETB_UPDATEB, dac8562_voltageConvert(voltage));
-     voltage_B = (float)voltage / 1000.0f;
- }
-
-
- void dac8562_writeVoltage_AB(int32_t voltage) {
-     dac8562_writeVoltage_A(voltage);
-     dac8562_writeVoltage_B(voltage);
+ void dac8562_writeVoltage_B(float millivolt) {
+	 millivolt = dac8562_sanitize(millivolt);
+     dac8562_writeData(CMD_SETB_UPDATEB, dac8562_voltageConvert(millivolt));
+     voltage_B = millivolt / 1000.0f;
  }
 
 
+ void dac8562_writeVoltage_AB(float millivolt) {
+     dac8562_writeVoltage_A(millivolt);
+     dac8562_writeVoltage_B(millivolt);
+ }
 
- uint16_t dac8562_voltageConvert(int32_t voltage) {
 
-     if (voltage > 10*1000 || voltage < -10*1000) {
-         return 32768;
-     }
-     float f_voltage = (float)voltage/1000;
-     // float 연산시 소수점 에러를 없애기 위해 int 변환(*1000)을 했기 때문에, 여기서 계산기 원래 값 (/1000)
-     //Voltage = Resistor * Vref * (2 * Din/65536 -1 )
-     return (uint16_t)(32768.0f * f_voltage / (ResistorRatio * Vref) + 32768.0f);
+ /* Out-of-range requests, and NaN, fall back to 0 V. */
+ static float dac8562_sanitize(float millivolt) {
+     return (millivolt >= -10000.0f && millivolt <= 10000.0f) ? millivolt : 0.0f;
+ }
+
+ static uint16_t dac8562_voltageConvert(float millivolt) {
+     // Voltage = ResistorRatio * Vref * (2 * Din/65536 - 1)
+     // 1 LSB is about 0.32 mV, so the value stays in float down to here and is
+     // rounded to the nearest code. The +-10 V limit keeps it inside 16 bits.
+     return (uint16_t)(32768.0f * (millivolt / 1000.0f) / (ResistorRatio * Vref) + 32768.5f);
  }
 
 
@@ -120,7 +121,7 @@ static void dac8562_writeData(uint8_t cmd_byte, uint16_t input) {
      if (args->argc == 1) {
          if (args->isStr(0, "get_value") == true) {
              cliPrintf(
-                     "dac8562, Vout of A channel: %.3f [V], Vout of B channel: %.3f [V]\n",
+                     "dac8562, Vout of A channel: %.4f [V], Vout of B channel: %.4f [V]\n",
                      voltage_A, voltage_B);
          } else {
              ret = false;
@@ -131,17 +132,17 @@ static void dac8562_writeData(uint8_t cmd_byte, uint16_t input) {
          if (args->isStr(0, "set_value") == true) {
              char channel = *(char*) args->getStr(1);
              float f_voltage = args->getFloat(2);
-             int32_t voltage = (int32_t)(f_voltage * 1000.0f);
+             float millivolt = f_voltage * 1000.0f;
              if (f_voltage < -10.0f || f_voltage > 10.0f)
              {
                  ret = false;
              }
              else if (channel == 0x41) { //"A"
-                 dac8562_writeVoltage_A(voltage);
+                 dac8562_writeVoltage_A(millivolt);
              } else if (channel == 0x42) { //"B"
-                 dac8562_writeVoltage_B(voltage);
+                 dac8562_writeVoltage_B(millivolt);
              } else if (channel == 0x43) { //"C" A and B
-                 dac8562_writeVoltage_AB(voltage);
+                 dac8562_writeVoltage_AB(millivolt);
              } else {
                  ret = false;
              }

@@ -12,11 +12,11 @@
 static uint32_t g_millis = 0;
 uint32_t millis(void) { return g_millis; }
 void delay(uint32_t ms) { (void)ms; }
-void dacWriteVoltage_A(int32_t mv) { (void)mv; }
-void dacWriteVoltage_B(int32_t mv) { (void)mv; }
-void dacWriteVoltage_AB(int32_t mv) { (void)mv; }
-void dac8562_writeVoltage_A(int32_t mv) { (void)mv; }
-void dac8562_writeVoltage_B(int32_t mv) { (void)mv; }
+void dacWriteVoltage_A(float mv) { (void)mv; }
+void dacWriteVoltage_B(float mv) { (void)mv; }
+void dacWriteVoltage_AB(float mv) { (void)mv; }
+void dac8562_writeVoltage_A(float mv) { (void)mv; }
+void dac8562_writeVoltage_B(float mv) { (void)mv; }
 bool cliAdd(const char *s, void (*f)(cli_args_t *)) { (void)s; (void)f; return true; }
 bool cliOpen(uint8_t ch, uint32_t baud) { (void)ch; (void)baud; return true; }
 void cliPrintf(const char *fmt, ...) { (void)fmt; }

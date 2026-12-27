@@ -52,9 +52,9 @@
  
  
  void dac8562_init(void);
- void dac8562_writeVoltage_AB(int32_t input);
- void dac8562_writeVoltage_A(int32_t input);
- void dac8562_writeVoltage_B(int32_t input);
+ void dac8562_writeVoltage_AB(float millivolt);
+ void dac8562_writeVoltage_A(float millivolt);
+ void dac8562_writeVoltage_B(float millivolt);
  
  
  #endif /* SRC_HW_DRIVER_SPI_DAC8562_H_ */
