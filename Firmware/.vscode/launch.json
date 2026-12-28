@@ -17,7 +17,7 @@
             "runEntry": "main",
             "serverShared": true, // Allows sharing the debug server with other sessions (needed for multi-core)
             "serverHaltAllCores": true, // Halts all cores when starting the debug session
-            "svdPath": "C:/ST/STM32CubeCLT_1.18.0/STMicroelectronics_CMSIS_SVD/STM32H747_CM7.svd", // SVD file for CM7 core
+            "svdPath": "${workspaceFolder}/tools/svd/STM32H7x7_CM7.svd", // CM7 SVD. 저장소 루트의 tools/setup_tools.py --install 이 받는다
             "imagesAndSymbols": [
                 {
                     // 이 프로젝트는 mx-generated.cmake 에서 CM7_ONLY 로 설정되어 있고

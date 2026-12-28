@@ -1,0 +1,2 @@
+# Windows PowerShell 5.1 은 BOM 없는 UTF-8 을 ANSI 로 읽는다. ps1 은 BOM + CRLF 로 둔다.
+*.ps1 text eol=crlf
